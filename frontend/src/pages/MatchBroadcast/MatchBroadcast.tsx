@@ -4,6 +4,7 @@ import { Button } from '../../components/Button';
 import { CommentaryAudioPlayer } from '../../services/commentaryAudioPlayer';
 import { CommentaryVoiceController } from '../../services/commentaryVoiceController';
 import { simulationService } from '../../services/simulationService';
+import { interleaveFallbackFrames } from './commentaryFrameSampling.ts';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useTranslation } from '../../lib/i18n/i18n';
 import { getMatchPlaybackProgress, saveMatchPlaybackProgress } from '../../lib/storage/matchPlaybackProgress';
@@ -23,7 +24,11 @@ import { VictoryOverlay } from './components/VictoryOverlay/VictoryOverlay';
 import { TrophyShowcase } from '../../components/TrophyShowcase';
 import { deriveMatchStats, deriveMatchTrophies } from '../MatchStats/stats';
 import { generateCommentaryBatch, type CommentaryFrameResult } from '../../services/commentaryService';
-import { buildMatchCommentarySnapshots, FALLBACK_COMMENTARY_LINES } from './commentarySnapshot';
+import {
+  buildMatchCommentarySnapshots,
+  canEmitFallback,
+  pickFallback,
+} from './commentarySnapshot';
 import styles from './MatchBroadcast.module.css';
 
 const DEFAULT_ITERATIONS_LIMIT = 1000;
@@ -58,6 +63,9 @@ export default function MatchBroadcast() {
   const commentaryVoiceControllerRef = useRef<CommentaryVoiceController | null>(null);
   const initialCommentaryMutedRef = useRef(isCommentaryMuted);
   const lastCommentaryFrameRef = useRef<number | null>(null);
+  const lastCommentaryAtRef = useRef(Date.now());
+  const lastFallbackAtRef = useRef(0);
+  const usedFallbackLinesRef = useRef<Set<string>>(new Set());
   const simulationMatchIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -103,6 +111,9 @@ export default function MatchBroadcast() {
 
   const loadSimulation = useCallback(async () => {
     lastCommentaryFrameRef.current = null;
+    lastCommentaryAtRef.current = Date.now();
+    lastFallbackAtRef.current = 0;
+    usedFallbackLinesRef.current.clear();
     simulationMatchIdRef.current = null;
     commentaryVoiceControllerRef.current?.cancelPending();
     requestController.current?.abort();
@@ -149,16 +160,35 @@ export default function MatchBroadcast() {
 
       const commentary = new Map<number, string>();
       const resultByFrame = new Map(generatedCommentary.map((result) => [result.f, result.c]));
-      const totalFrames = Math.max(1, data.frames.length - 1);
       for (const snapshot of commentarySnapshots) {
         const generated = resultByFrame.get(snapshot.f)?.trim();
         if (generated) {
           commentary.set(snapshot.f, generated);
-        } else if (snapshot.f >= Math.ceil(totalFrames * 0.9)) {
-          commentary.set(
-            snapshot.f,
-            FALLBACK_COMMENTARY_LINES[locale][Math.floor(Math.random() * FALLBACK_COMMENTARY_LINES[locale].length)],
-          );
+        }
+      }
+
+      const totalFrames = Math.max(1, data.frames.length - 1);
+      const framesByIteration = new Map(data.frames.map((frame) => [frame.iteration, frame]));
+      const fallbackFrames = interleaveFallbackFrames(
+        commentarySnapshots.map((snapshot) => snapshot.f),
+        totalFrames,
+      );
+      for (const frame of fallbackFrames) {
+        if (commentary.has(frame)) continue;
+        const simulationFrame = framesByIteration.get(frame);
+        if (!simulationFrame) continue;
+        const pointDiff = Math.abs(simulationFrame.score.home - simulationFrame.score.away);
+        const fallback = pickFallback(
+          frame,
+          totalFrames,
+          pointDiff,
+          locale,
+          Math.random,
+          usedFallbackLinesRef.current,
+        );
+        if (fallback) {
+          commentary.set(frame, fallback);
+          usedFallbackLinesRef.current.add(fallback);
         }
       }
 
@@ -168,6 +198,7 @@ export default function MatchBroadcast() {
         : -1;
       const restoredFrameIndex = savedIterationIndex >= 0 ? savedIterationIndex : (progress?.frameIndex ?? 0);
       setCommentaryByFrame(commentary);
+      lastCommentaryAtRef.current = Date.now();
       setInitialFrameIndex(Math.min(Math.max(0, restoredFrameIndex), data.frames.length - 1));
       simulationMatchIdRef.current = matchId;
       setSimulation(data);
@@ -258,11 +289,58 @@ export default function MatchBroadcast() {
   const visibleCommentary = currentSimulationFrame
     ? [...commentaryByFrame.entries()]
         .filter(([frame]) => frame <= currentSimulationFrame.iteration)
+        .sort(([firstFrame], [secondFrame]) => firstFrame - secondFrame)
         .map(([frame, text]) => ({ frame, text }))
     : [];
   const latestCommentary = visibleCommentary.at(-1);
   const latestCommentaryFrame = latestCommentary?.frame ?? null;
   const latestCommentaryText = latestCommentary?.text ?? null;
+
+  useEffect(() => {
+    if (!simulation || !currentSimulationFrame || playback.isPaused || playback.isComplete) return;
+
+    const timeoutId = window.setInterval(() => {
+      const now = Date.now();
+      const frame = currentSimulationFrame.iteration;
+      const totalFrames = Math.max(1, simulation.frames.length - 1);
+      const score = currentSimulationFrame.score;
+      const pointDiff = Math.abs(score.home - score.away);
+      if (commentaryByFrame.has(frame)) return;
+      const fallback = pickFallback(
+        frame,
+        totalFrames,
+        pointDiff,
+        locale,
+        Math.random,
+        usedFallbackLinesRef.current,
+      );
+      if (
+        !fallback ||
+        !canEmitFallback(
+          lastCommentaryAtRef.current,
+          lastFallbackAtRef.current,
+          now,
+          frame,
+          totalFrames,
+          pointDiff,
+        )
+      ) {
+        return;
+      }
+      usedFallbackLinesRef.current.add(fallback);
+      lastFallbackAtRef.current = now;
+      setCommentaryByFrame((current) => {
+        if (current.has(frame)) return current;
+        return new Map(current).set(frame, fallback);
+      });
+    }, 500);
+
+    return () => window.clearInterval(timeoutId);
+  }, [commentaryByFrame, currentSimulationFrame, locale, playback.isComplete, playback.isPaused, simulation]);
+
+  useEffect(() => {
+    if (latestCommentaryText) lastCommentaryAtRef.current = Date.now();
+  }, [latestCommentaryFrame, latestCommentaryText]);
 
   useEffect(() => {
     if (

@@ -51,9 +51,9 @@ def test_commentary_batch_route_preserves_frame_associations(monkeypatch):
         assert [snapshot["f"] for snapshot in snapshots] == [10, 20]
         assert recent_commentary == ["Jordan scored on the prior possession!"]
         assert locale == "pt-BR"
-        assert snapshots[0]["fx"] == [
-            {"k": "hot", "t": "Jordan: 8 pts in last 10 frames"}
-        ]
+        assert snapshots[0]["phase"] == "Q1"
+        assert snapshots[0]["left"] == "~48 min left"
+        assert snapshots[0]["fx"] == [{"k": "milestone", "t": "Jordan just hit 20"}]
         return [{"f": 10, "c": "Jordan scores!"}, {"f": 20, "c": None}]
 
     monkeypatch.setattr(CommentaryService, "generate_batch", generate_batch)
@@ -62,10 +62,14 @@ def test_commentary_batch_route_preserves_frame_associations(monkeypatch):
             {
                 "f": frame,
                 "tf": 1000,
-                "ev": [{"f": frame, "ty": "Score", "p": "Jordan", "tm": "HOME", "pts": 2}],
+                "phase": "Q1",
+                "left": "~48 min left",
+                "ev": [
+                    {"f": frame, "ty": "Score", "p": "Jordan", "tm": "HOME", "pts": 2}
+                ],
                 "st": {"sc": {"h": frame, "a": 0}, "tf": {}, "pp": {"Jordan": frame}},
                 **(
-                    {"fx": [{"k": "hot", "t": "Jordan: 8 pts in last 10 frames"}]}
+                    {"fx": [{"k": "milestone", "t": "Jordan just hit 20"}]}
                     if frame == 10
                     else {}
                 ),
@@ -83,3 +87,22 @@ def test_commentary_batch_route_preserves_frame_associations(monkeypatch):
     assert response.json() == {
         "commentaries": [{"f": 10, "c": "Jordan scores!"}, {"f": 20, "c": None}]
     }
+
+
+def test_commentary_batch_route_rejects_more_than_three_recent_lines():
+    payload = {
+        "snapshots": [
+            {
+                "f": 10,
+                "tf": 100,
+                "ev": [],
+                "st": {"sc": {"h": 0, "a": 0}, "tf": {}, "pp": {}},
+            }
+        ],
+        "recent_commentary": ["line one", "line two", "line three", "line four"],
+    }
+
+    with TestClient(app) as client:
+        response = client.post("/commentary/batch", json=payload)
+
+    assert response.status_code == 422

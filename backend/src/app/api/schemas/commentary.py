@@ -36,17 +36,16 @@ class CommentaryFactSchema(BaseModel):
     """Precomputed, deterministic fact for one simulation frame."""
 
     k: Literal[
+        "milestone",
+        "foulTrouble",
         "top",
         "hot",
         "run",
-        "streak",
         "cold",
-        "fouls",
         "lead",
         "close",
         "blowout",
         "endgame",
-        "turnovers",
     ]
     t: str = Field(max_length=60)
 
@@ -56,6 +55,8 @@ class CommentarySnapshotSchema(BaseModel):
 
     f: int = Field(ge=0)
     tf: int = Field(ge=1)
+    phase: str | None = None
+    left: str | None = None
     ev: list[CommentaryEventSchema] = Field(max_length=40)
     st: CommentaryStatsSchema
     fx: list[CommentaryFactSchema] = Field(default_factory=list, max_length=6)
@@ -65,7 +66,7 @@ class GenerateCommentaryBatchRequest(BaseModel):
     """Request payload for preloading commentary for a full simulation."""
 
     snapshots: list[CommentarySnapshotSchema] = Field(max_length=250)
-    recent_commentary: list[str] = Field(default_factory=list, max_length=5)
+    recent_commentary: list[str] = Field(default_factory=list, max_length=3)
     locale: Literal["en-US", "pt-BR"] = "en-US"
 
 

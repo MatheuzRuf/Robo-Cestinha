@@ -1,7 +1,7 @@
 import type { SimulationEvent } from '../../types/matchBroadcast';
 
 export type CommentaryFactKind =
-  'top' | 'hot' | 'run' | 'streak' | 'cold' | 'fouls' | 'lead' | 'close' | 'blowout' | 'endgame' | 'turnovers';
+  'endgame' | 'milestone' | 'lead' | 'run' | 'close' | 'hot' | 'top' | 'foulTrouble' | 'cold' | 'blowout';
 
 export interface CommentaryFact {
   kind: CommentaryFactKind;
@@ -31,8 +31,20 @@ interface ValidEvent {
 interface RankedFact extends CommentaryFact {
   priority: number;
   magnitude: number;
-  order: number;
+  ruleOrder: number;
+  key: string;
 }
+
+const GAME_DURATION_SECONDS = 48 * 60;
+const COOLDOWN_SECONDS: Partial<Record<CommentaryFactKind, number>> = {
+  cold: 15,
+  close: 15,
+  run: 15,
+  lead: 15,
+  hot: 12,
+  top: 20,
+  endgame: 20,
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -71,7 +83,8 @@ function asciiPhrase(value: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^\x20-\x7e]/g, '')
-    .replace(/["']/g, '');
+    .replace(/["']/g, '')
+    .trim();
   if (ascii.length <= 60) return ascii;
   return `${ascii.slice(0, 57).trimEnd()}...`;
 }
@@ -83,13 +96,10 @@ function printableName(name: string | undefined, fallback: string): string {
 }
 
 export class FactExtractor {
-  static readonly RECENT_WINDOW_FRAMES = 10;
-  static readonly MIN_TOP_POINTS = 10;
-  static readonly MIN_TOP_TEAM_SHARE = 0.25;
-  static readonly MIN_HOT_POINTS = 6;
+  static readonly RECENT_WINDOW_FRAMES = 15;
   static readonly MIN_RUN_POINTS = 6;
-  static readonly MIN_STREAK_MAKES = 3;
   static readonly STREAK_ATTEMPTS = 4;
+  static readonly MIN_HOT_MAKES = 3;
   static readonly MIN_COLD_FRAMES = 12;
   static readonly MIN_PLAYER_FOULS = 4;
   static readonly MIN_TEAM_FOULS = 5;
@@ -98,28 +108,44 @@ export class FactExtractor {
   static readonly MAX_CLOSE_MARGIN = 5;
   static readonly MIN_BLOWOUT_MARGIN = 20;
   static readonly ENDGAME_PERCENT = 0.9;
-  static readonly MIN_TURNOVERS = 3;
   static readonly MAX_FACTS = 6;
 
   private static readonly PRIORITY: Record<CommentaryFactKind, number> = {
     endgame: 0,
-    lead: 1,
-    run: 2,
-    hot: 3,
-    streak: 4,
-    top: 5,
-    fouls: 6,
-    close: 7,
-    blowout: 8,
-    cold: 9,
-    turnovers: 10,
+    milestone: 1,
+    lead: 2,
+    run: 3,
+    close: 4,
+    hot: 5,
+    top: 6,
+    foulTrouble: 7,
+    cold: 8,
+    blowout: 9,
   };
+
+  private static readonly PLAYER_MILESTONES = [10, 15, 20, 25, 30];
+  private static readonly TEAM_MILESTONES = [50, 75, 100];
+  private lastEmittedFrame: Partial<Record<CommentaryFactKind, number>> = {};
+  private lastColdFrameByTeam = new Map<string, number>();
+  private emittedMilestones = new Set<string>();
+  private emittedFacts = new Set<string>();
+  private lastObservedFrame: number | null = null;
+
+  reset(): void {
+    this.lastEmittedFrame = {};
+    this.lastColdFrameByTeam.clear();
+    this.emittedMilestones.clear();
+    this.emittedFacts.clear();
+    this.lastObservedFrame = null;
+  }
 
   extract(
     fullHistory: readonly SimulationEvent[],
     currentFrame: number,
     totalFrames: number,
     statsNow: GameStats,
+    previousStats: GameStats | null = null,
+    previousTopFact: CommentaryFact | null = null,
   ): readonly CommentaryFact[] {
     if (
       !Array.isArray(fullHistory) ||
@@ -132,10 +158,15 @@ export class FactExtractor {
       return [];
     }
 
+    if (this.lastObservedFrame !== null && currentFrame < this.lastObservedFrame) {
+      this.reset();
+    }
+    this.lastObservedFrame = currentFrame;
+
     const events = this.validEvents(fullHistory, currentFrame);
     const candidates: RankedFact[] = [];
-    let order = 0;
-    const add = (kind: CommentaryFactKind, text: string, magnitude: number) => {
+    let ruleOrder = 0;
+    const add = (kind: CommentaryFactKind, text: string, magnitude: number, subject = '') => {
       const cleanText = asciiPhrase(text);
       if (!cleanText) return;
       candidates.push({
@@ -143,17 +174,43 @@ export class FactExtractor {
         text: cleanText,
         priority: FactExtractor.PRIORITY[kind],
         magnitude,
-        order: order++,
+        ruleOrder: ruleOrder++,
+        key: `${kind}:${subject}`,
       });
     };
 
     const windowStart = currentFrame - FactExtractor.RECENT_WINDOW_FRAMES;
     const recentEvents = events.filter((event) => event.frame > windowStart);
-    const knownTeamIds = new Set(this.teamIds(statsNow));
+    const teamIds = this.teamIds(statsNow);
+    const knownTeamIds = new Set(teamIds);
     const scoreEvents = events.filter(
       (event) => event.type === 'shot_made' && event.points > 0 && knownTeamIds.has(event.teamId),
     );
     const scoreByTeam = this.scoreByTeam(statsNow);
+    const margin = Math.abs(statsNow.score.home - statsNow.score.away);
+    const previous = previousStats !== null && isGameStats(previousStats) ? previousStats : null;
+
+    if (previous) {
+      for (const [playerId, points] of Object.entries(statsNow.playerPoints)) {
+        const previousPoints = previous.playerPoints[playerId] ?? 0;
+        const milestone = FactExtractor.PLAYER_MILESTONES.filter(
+          (threshold) => previousPoints < threshold && points >= threshold,
+        ).at(-1);
+        if (milestone !== undefined) {
+          add('milestone', `${this.playerName(statsNow, playerId)} just hit ${milestone}`, milestone, playerId);
+        }
+      }
+
+      for (const [teamId, points] of Object.entries(scoreByTeam)) {
+        const previousPoints = this.scoreByTeam(previous)[teamId] ?? 0;
+        const milestone = FactExtractor.TEAM_MILESTONES.filter(
+          (threshold) => previousPoints < threshold && points >= threshold,
+        ).at(-1);
+        if (milestone !== undefined) {
+          add('milestone', `${this.teamName(statsNow, teamId)} just hit ${milestone}`, milestone, teamId);
+        }
+      }
+    }
 
     const playerTotals = Object.entries(statsNow.playerPoints)
       .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] > 0)
@@ -162,40 +219,13 @@ export class FactExtractor {
           secondPoints - firstPoints || firstId.localeCompare(secondId),
       );
     const topPlayer = playerTotals[0];
-    const topPlayerQualifies =
-      topPlayer &&
-      (() => {
-        const [playerId, points] = topPlayer;
-        const teamId = statsNow.playerTeamIds[playerId];
-        const teamPoints = teamId ? scoreByTeam[teamId] : undefined;
-        return (
-          points >= FactExtractor.MIN_TOP_POINTS &&
-          teamPoints !== undefined &&
-          teamPoints > 0 &&
-          points / teamPoints >= FactExtractor.MIN_TOP_TEAM_SHARE
-        );
-      })();
-    if (topPlayer && topPlayerQualifies) {
-      const [playerId, points] = topPlayer;
-      add('top', `${this.playerName(statsNow, playerId)}: ${points} pts (game high)`, points);
+    const secondPlacePoints = playerTotals[1]?.[1] ?? 0;
+    if (topPlayer && topPlayer[1] >= 15 && topPlayer[1] - secondPlacePoints >= 5) {
+      add('top', `${this.playerName(statsNow, topPlayer[0])} leads all scorers`, topPlayer[1], topPlayer[0]);
     }
 
-    const recentPlayerPoints = new Map<string, number>();
-    for (const event of recentEvents) {
-      if (event.type === 'shot_made' && event.points > 0 && event.playerId && statsNow.playerNames[event.playerId]) {
-        recentPlayerPoints.set(event.playerId, (recentPlayerPoints.get(event.playerId) ?? 0) + event.points);
-      }
-    }
-    const hotPlayer = [...recentPlayerPoints.entries()].sort(
-      ([firstId, firstPoints], [secondId, secondPoints]) =>
-        secondPoints - firstPoints || firstId.localeCompare(secondId),
-    )[0];
-    if (hotPlayer && hotPlayer[1] >= FactExtractor.MIN_HOT_POINTS) {
-      add('hot', `${this.playerName(statsNow, hotPlayer[0])}: ${hotPlayer[1]} pts in last 10 frames`, hotPlayer[1]);
-    }
-
-    const lastScore = scoreEvents[scoreEvents.length - 1];
-    if (lastScore) {
+    const lastScore = scoreEvents.at(-1);
+    if (lastScore && lastScore.frame > windowStart) {
       let unansweredPoints = 0;
       for (let index = scoreEvents.length - 1; index >= 0; index -= 1) {
         const event = scoreEvents[index];
@@ -205,119 +235,118 @@ export class FactExtractor {
       if (unansweredPoints >= FactExtractor.MIN_RUN_POINTS) {
         add(
           'run',
-          `${this.teamName(statsNow, lastScore.teamId)}: last ${unansweredPoints} points unanswered`,
+          `${this.teamName(statsNow, lastScore.teamId)} on a ${unansweredPoints}-point run`,
           unansweredPoints,
+          lastScore.teamId,
         );
       }
     }
 
-    const teamAttempts = this.getTeamAttempts(recentEvents);
-    let bestStreak: { teamId: string; makes: number } | undefined;
-    for (const [teamId, attempts] of teamAttempts) {
-      if (!knownTeamIds.has(teamId)) continue;
-      const lastAttempts = attempts.slice(-FactExtractor.STREAK_ATTEMPTS);
-      const makes = lastAttempts.filter((attempt) => attempt.made).length;
-      if (
-        lastAttempts.length === FactExtractor.STREAK_ATTEMPTS &&
-        makes >= FactExtractor.MIN_STREAK_MAKES &&
-        (!bestStreak || makes > bestStreak.makes)
-      ) {
-        bestStreak = { teamId, makes };
+    const playerAttempts = this.getPlayerAttempts(recentEvents);
+    const hotPlayer = [...playerAttempts.entries()]
+      .map(([playerId, attempts]) => {
+        const lastAttempts = attempts.slice(-FactExtractor.STREAK_ATTEMPTS);
+        return {
+          playerId,
+          attempts: lastAttempts.length,
+          makes: lastAttempts.filter((attempt) => attempt.made).length,
+        };
+      })
+      .filter(
+        ({ attempts, makes }) => attempts === FactExtractor.STREAK_ATTEMPTS && makes >= FactExtractor.MIN_HOT_MAKES,
+      )
+      .sort((first, second) => second.makes - first.makes || first.playerId.localeCompare(second.playerId))[0];
+    if (hotPlayer) {
+      add('hot', `${this.playerName(statsNow, hotPlayer.playerId)} is heating up`, hotPlayer.makes, hotPlayer.playerId);
+    }
+
+    const leadFacts = this.leadMetrics(scoreEvents, windowStart, statsNow);
+    if (leadFacts.changes >= FactExtractor.MIN_LEAD_CHANGES) {
+      add('lead', `${this.numberWord(leadFacts.changes)} lead changes lately`, leadFacts.changes);
+    } else if (leadFacts.ties >= FactExtractor.MIN_TIES) {
+      add('lead', `${this.numberWord(leadFacts.ties)} ties lately`, leadFacts.ties);
+    }
+
+    for (const [playerId, fouls] of Object.entries(statsNow.playerFouls)) {
+      if (fouls >= FactExtractor.MIN_PLAYER_FOULS) {
+        add('foulTrouble', `${this.playerName(statsNow, playerId)} is in foul trouble`, fouls, playerId);
       }
     }
-    if (bestStreak) {
-      add(
-        'streak',
-        `${this.teamName(statsNow, bestStreak.teamId)}: ${bestStreak.makes}/4 recent shots`,
-        bestStreak.makes,
-      );
+    for (const [teamId, fouls] of Object.entries(statsNow.teamFouls)) {
+      if (fouls >= FactExtractor.MIN_TEAM_FOULS) {
+        add('foulTrouble', `${this.teamName(statsNow, teamId)} is in foul trouble`, fouls, teamId);
+      }
     }
 
     if (currentFrame > FactExtractor.MIN_COLD_FRAMES) {
-      for (const teamId of this.teamIds(statsNow)) {
+      for (const teamId of teamIds) {
         const lastTeamScore = [...scoreEvents].reverse().find((event) => event.teamId === teamId);
         const framesWithoutPoints = currentFrame - (lastTeamScore?.frame ?? 0);
-        if (framesWithoutPoints >= FactExtractor.MIN_COLD_FRAMES) {
+        const lastColdFrame = this.lastColdFrameByTeam.get(teamId);
+        if (
+          framesWithoutPoints >= FactExtractor.MIN_COLD_FRAMES &&
+          (lastColdFrame === undefined || (lastTeamScore?.frame ?? 0) > lastColdFrame)
+        ) {
+          const minutes = Math.max(1, Math.round(((framesWithoutPoints / totalFrames) * GAME_DURATION_SECONDS) / 60));
           add(
             'cold',
-            `${this.teamName(statsNow, teamId)}: scoreless for ${framesWithoutPoints} frames`,
+            `${this.teamName(statsNow, teamId)} ice cold, no points in ~${minutes} minutes`,
             framesWithoutPoints,
+            teamId,
           );
         }
       }
     }
 
-    const foulLeaders = [
-      ...Object.entries(statsNow.playerFouls)
-        .filter((entry): entry is [string, number] => typeof entry[1] === 'number')
-        .map(([playerId, fouls]) => ({
-          text: `${this.playerName(statsNow, playerId)}: ${fouls} fouls`,
-          fouls,
-          isTeam: false,
-        })),
-      ...Object.entries(statsNow.teamFouls)
-        .filter((entry): entry is [string, number] => typeof entry[1] === 'number')
-        .map(([teamId, fouls]) => ({
-          text: `${this.teamName(statsNow, teamId)}: ${fouls} team fouls`,
-          fouls,
-          isTeam: true,
-        })),
-    ]
-      .filter((item) =>
-        item.isTeam ? item.fouls >= FactExtractor.MIN_TEAM_FOULS : item.fouls >= FactExtractor.MIN_PLAYER_FOULS,
-      )
-      .sort((first, second) => second.fouls - first.fouls || first.text.localeCompare(second.text));
-    if (foulLeaders[0]) add('fouls', foulLeaders[0].text, foulLeaders[0].fouls);
-
-    const leadFacts = this.leadMetrics(scoreEvents, windowStart, statsNow);
-    if (leadFacts.changes >= FactExtractor.MIN_LEAD_CHANGES) {
-      add('lead', `${leadFacts.changes} lead changes in last 10 frames`, leadFacts.changes);
-    } else if (leadFacts.ties >= FactExtractor.MIN_TIES) {
-      add('lead', `${leadFacts.ties} ties in last 10 frames`, leadFacts.ties);
+    if (currentFrame / totalFrames >= 0.5 && margin <= FactExtractor.MAX_CLOSE_MARGIN) {
+      const phase = phaseForFrame(currentFrame, totalFrames);
+      const possessionCount = margin <= 3 ? 'one-possession' : 'two-possession';
+      add('close', `${possessionCount} game, ${phase}`, -margin);
     }
 
-    const homeScore = finiteNumber(statsNow.score?.home);
-    const awayScore = finiteNumber(statsNow.score?.away);
-    if (homeScore !== undefined && awayScore !== undefined) {
-      const margin = Math.abs(homeScore - awayScore);
-      const leaderId =
-        homeScore === awayScore ? '' : homeScore > awayScore ? statsNow.teamIds.home : statsNow.teamIds.away;
-      if (margin <= FactExtractor.MAX_CLOSE_MARGIN && currentFrame / totalFrames >= 0.5) {
-        add('close', `Game within ${margin} points`, -margin);
-      }
-      if (margin >= FactExtractor.MIN_BLOWOUT_MARGIN) {
-        add('blowout', `${this.teamName(statsNow, leaderId)} leads by ${margin}`, margin);
-      }
+    if (margin >= FactExtractor.MIN_BLOWOUT_MARGIN) {
+      const leaderId = statsNow.score.home > statsNow.score.away ? statsNow.teamIds.home : statsNow.teamIds.away;
+      add('blowout', `${this.teamName(statsNow, leaderId)} up by ${margin} points`, margin, leaderId);
     }
 
     if (currentFrame / totalFrames >= FactExtractor.ENDGAME_PERCENT) {
-      add('endgame', `Endgame: frame ${currentFrame}/${totalFrames}`, currentFrame / totalFrames);
+      add('endgame', `Crunch time, ${timeLeftForFrame(currentFrame, totalFrames)}`, currentFrame / totalFrames);
     }
 
-    const turnoversByTeam = new Map<string, number>();
-    for (const event of recentEvents) {
-      if (event.type === 'turnover' && knownTeamIds.has(event.teamId)) {
-        turnoversByTeam.set(event.teamId, (turnoversByTeam.get(event.teamId) ?? 0) + 1);
-      }
-    }
-    const turnoverLeader = [...turnoversByTeam.entries()].sort(
-      ([firstId, firstCount], [secondId, secondCount]) => secondCount - firstCount || firstId.localeCompare(secondId),
-    )[0];
-    if (turnoverLeader && turnoverLeader[1] >= FactExtractor.MIN_TURNOVERS) {
-      add(
-        'turnovers',
-        `${this.teamName(statsNow, turnoverLeader[0])}: ${turnoverLeader[1]} turnovers in last 10 frames`,
-        turnoverLeader[1],
-      );
-    }
-
-    return candidates
+    const selected = candidates
+      .filter((fact) => fact.text !== previousTopFact?.text)
+      .filter((fact) => !this.emittedFacts.has(fact.key))
+      .filter((fact) => this.isOutsideCooldown(fact.kind, currentFrame, totalFrames))
+      .filter((fact) => fact.kind !== 'milestone' || !this.emittedMilestones.has(fact.text))
       .sort(
         (first, second) =>
-          first.priority - second.priority || second.magnitude - first.magnitude || first.order - second.order,
+          first.priority - second.priority || second.magnitude - first.magnitude || first.ruleOrder - second.ruleOrder,
       )
-      .slice(0, FactExtractor.MAX_FACTS)
-      .map(({ kind, text }) => ({ kind, text }));
+      .slice(0, FactExtractor.MAX_FACTS);
+    for (const fact of selected) {
+      this.emittedFacts.add(fact.key);
+      this.lastEmittedFrame[fact.kind] = currentFrame;
+      if (fact.kind === 'milestone') this.emittedMilestones.add(fact.text);
+      if (fact.kind === 'cold') {
+        const team = teamIds.find((teamId) => fact.text.startsWith(this.teamName(statsNow, teamId)));
+        if (team) this.lastColdFrameByTeam.set(team, currentFrame);
+      }
+    }
+    return selected.map(({ kind, text }) => ({ kind, text }));
+  }
+
+  private isOutsideCooldown(kind: CommentaryFactKind, currentFrame: number, totalFrames: number): boolean {
+    const lastFrame = this.lastEmittedFrame[kind];
+    if (lastFrame === undefined) return true;
+    const cooldownSeconds = COOLDOWN_SECONDS[kind];
+    if (cooldownSeconds === undefined) return true;
+    const cooldownFrames = Math.ceil((cooldownSeconds * totalFrames) / GAME_DURATION_SECONDS);
+    return currentFrame - lastFrame >= Math.max(1, cooldownFrames);
+  }
+
+  private numberWord(value: number): string {
+    const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+    return words[value] ?? String(value);
   }
 
   private validEvents(history: readonly SimulationEvent[], currentFrame: number): ValidEvent[] {
@@ -337,11 +366,12 @@ export class FactExtractor {
       ) {
         continue;
       }
+
       const points = finiteNumber(data.pointsScored) ?? 0;
       const teamId = typeof rawEvent.teamId === 'string' ? rawEvent.teamId : '';
       if (
         (type === 'shot_made' && (!teamId || points <= 0)) ||
-        ((type === 'shot_attempted' || type === 'turnover') && !teamId)
+        (['shot_attempted', 'shot_missed', 'turnover'].includes(type) && !teamId)
       ) {
         continue;
       }
@@ -357,21 +387,25 @@ export class FactExtractor {
     return events.sort((first, second) => first.frame - second.frame || first.sequence - second.sequence);
   }
 
-  private getTeamAttempts(events: readonly ValidEvent[]): Map<string, { made: boolean }[]> {
+  private getPlayerAttempts(events: readonly ValidEvent[]): Map<string, { made: boolean }[]> {
     const attempts = new Map<string, { made: boolean }[]>();
     for (let index = 0; index < events.length; index += 1) {
       const event = events[index];
-      if (event.type !== 'shot_attempted' || !event.teamId) continue;
-      const teamAttempts = attempts.get(event.teamId) ?? [];
+      if (event.type !== 'shot_attempted' || !event.playerId) continue;
       const result = events[index + 1];
-      teamAttempts.push({
-        made:
-          result?.type === 'shot_made' &&
-          result.frame === event.frame &&
-          result.teamId === event.teamId &&
-          result.playerId === event.playerId,
-      });
-      attempts.set(event.teamId, teamAttempts);
+      if (
+        !result ||
+        !['shot_made', 'shot_missed'].includes(result.type) ||
+        result.frame !== event.frame ||
+        result.teamId !== event.teamId ||
+        result.playerId !== event.playerId
+      ) {
+        continue;
+      }
+
+      const playerAttempts = attempts.get(event.playerId) ?? [];
+      playerAttempts.push({ made: result.type === 'shot_made' });
+      attempts.set(event.playerId, playerAttempts);
     }
     return attempts;
   }
@@ -423,4 +457,21 @@ export class FactExtractor {
   private playerName(stats: GameStats, playerId: string): string {
     return printableName(stats.playerNames[playerId], 'Player');
   }
+}
+
+export function phaseForFrame(frame: number, totalFrames: number): string {
+  if (!Number.isFinite(frame) || !Number.isFinite(totalFrames) || totalFrames <= 0) return 'Q1';
+  const progress = Math.min(1, Math.max(0, frame / totalFrames));
+  if (progress >= 0.9) return 'crunch time';
+  return `Q${Math.min(4, Math.floor(progress * 4) + 1)}`;
+}
+
+export function timeLeftForFrame(frame: number, totalFrames: number): string {
+  if (!Number.isFinite(frame) || !Number.isFinite(totalFrames) || totalFrames <= 0) return '~48 min left';
+  const remainingSeconds = Math.max(0, ((totalFrames - frame) / totalFrames) * GAME_DURATION_SECONDS);
+  if (remainingSeconds <= 10) return 'final seconds';
+  const remainingMinutes = Math.round(remainingSeconds / 60);
+  if (remainingMinutes === 1) return '~1 minute left';
+  if (remainingSeconds < 120) return 'under 2 min';
+  return `~${remainingMinutes} min left`;
 }

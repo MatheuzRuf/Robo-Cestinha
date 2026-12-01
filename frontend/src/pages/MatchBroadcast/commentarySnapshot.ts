@@ -5,8 +5,8 @@ import type {
   SimulationResponse,
   SimulationTeam,
 } from '../../types/matchBroadcast';
-import { sampleCommentaryFrames } from './commentaryFrameSampling';
-import { FactExtractor, type CommentaryFact, type GameStats } from './factExtractor';
+import { sampleCommentaryFrames } from './commentaryFrameSampling.ts';
+import { FactExtractor, type CommentaryFact, type GameStats } from './factExtractor.ts';
 
 export interface CommentaryEventSnapshot {
   f: number;
@@ -58,37 +58,180 @@ export const SIGNIFICANT_COMMENTARY_EVENTS = new Set([
 const RECENT_EVENT_WINDOW_SIZE = 40;
 const factExtractor = new FactExtractor();
 
-export const FALLBACK_COMMENTARY_LINES = {
+type FallbackScene = 'CloseGame' | 'Endgame' | 'Generic';
+
+interface FallbackLine {
+  text: string;
+  scene: FallbackScene;
+}
+
+const FALLBACK_COMMENTARY_LINES: Record<'en-US' | 'pt-BR', readonly FallbackLine[]> = {
   'en-US': [
-    'The crowd is on its feet!',
-    'This is getting intense!',
-    'You can feel the energy in the arena!',
-    'Every possession matters now!',
-    'What a finish to this game!',
+    { text: 'Every possession matters now!', scene: 'CloseGame' },
+    { text: 'One stop could swing this one!', scene: 'CloseGame' },
+    { text: 'The pressure is on — who blinks first?', scene: 'CloseGame' },
+    { text: 'What a finish to this game!', scene: 'Endgame' },
+    { text: "They're leaving it all on the floor!", scene: 'Endgame' },
+    { text: 'This is getting intense!', scene: 'Generic' },
+    { text: 'You can feel the energy in the arena!', scene: 'Generic' },
+    { text: 'The crowd is on its feet!', scene: 'Generic' },
+    { text: 'Both teams are still searching for a rhythm.', scene: 'Generic' },
+    { text: 'The pace is shifting with every trip down the floor.', scene: 'Generic' },
+    { text: 'The next play could change the momentum.', scene: 'Generic' },
+    { text: 'Neither side is giving ground.', scene: 'Generic' },
+    { text: 'There is plenty of basketball left to play.', scene: 'Generic' },
+    { text: 'The energy keeps building in the arena.', scene: 'Generic' },
+    { text: 'Both benches are watching every possession.', scene: 'Generic' },
+    { text: 'The game is finding a new gear.', scene: 'Generic' },
+    { text: 'A big moment could be just around the corner.', scene: 'Generic' },
   ],
   'pt-BR': [
-    'A torcida está de pé!',
-    'O jogo está pegando fogo!',
-    'A energia da arena está incrível!',
-    'Cada posse de bola é decisiva!',
-    'Que final emocionante!',
+    { text: 'Cada posse pode decidir o jogo!', scene: 'CloseGame' },
+    { text: 'Uma defesa pode mudar tudo!', scene: 'CloseGame' },
+    { text: 'A pressão aumentou: quem vai ceder?', scene: 'CloseGame' },
+    { text: 'Que reta final!', scene: 'Endgame' },
+    { text: 'Eles estão deixando tudo em quadra!', scene: 'Endgame' },
+    { text: 'O jogo está ficando intenso!', scene: 'Generic' },
+    { text: 'A energia da arena está contagiante!', scene: 'Generic' },
+    { text: 'A torcida está de pé!', scene: 'Generic' },
+    { text: 'Os dois times ainda buscam entrar no ritmo.', scene: 'Generic' },
+    { text: 'O ritmo muda a cada ataque.', scene: 'Generic' },
+    { text: 'A próxima jogada pode mudar o embalo.', scene: 'Generic' },
+    { text: 'Nenhum dos lados está cedendo espaço.', scene: 'Generic' },
+    { text: 'Ainda tem muito jogo pela frente.', scene: 'Generic' },
+    { text: 'A energia cresce a cada posse.', scene: 'Generic' },
+    { text: 'Os dois bancos acompanham cada posse.', scene: 'Generic' },
+    { text: 'A partida está ganhando outro ritmo.', scene: 'Generic' },
+    { text: 'Um grande momento pode estar chegando.', scene: 'Generic' },
   ],
-} as const;
+};
+
+export function pickFallback(
+  frame: number,
+  totalFrames: number,
+  pointDiff: number,
+  locale: 'en-US' | 'pt-BR',
+  random: () => number = Math.random,
+  usedLines: ReadonlySet<string> = new Set(),
+): string | null {
+  const endgame = frame >= 0.9 * totalFrames;
+  const close = Math.abs(pointDiff) <= 5;
+  const blowout = Math.abs(pointDiff) >= 15;
+
+  if (blowout && !endgame) return null;
+
+  const scene: FallbackScene = endgame ? 'Endgame' : close ? 'CloseGame' : 'Generic';
+  const candidates = FALLBACK_COMMENTARY_LINES[locale].filter(
+    (line) =>
+      (line.scene === scene || (scene !== 'Generic' && line.scene === 'Generic')) &&
+      !usedLines.has(line.text),
+  );
+  if (candidates.length === 0) return null;
+  return candidates[Math.floor(random() * candidates.length)].text;
+}
+
+const FALLBACK_GLOBAL_COOLDOWN_MS = 25_000;
+
+export function fallbackDelayMs(frame: number, totalFrames: number, pointDiff: number): number {
+  if (frame >= 0.9 * totalFrames) return 8_000;
+  if (Math.abs(pointDiff) <= 5) return 12_000;
+  if (Math.abs(pointDiff) >= 15) return 30_000;
+  return 12_000;
+}
+
+export function canEmitFallback(
+  lastMessageAt: number,
+  lastFallbackAt: number,
+  now: number,
+  frame: number,
+  totalFrames: number,
+  pointDiff: number,
+): boolean {
+  return (
+    now - lastMessageAt >= fallbackDelayMs(frame, totalFrames, pointDiff) &&
+    (lastFallbackAt === 0 || now - lastFallbackAt >= FALLBACK_GLOBAL_COOLDOWN_MS)
+  );
+}
 
 function getNumericData(data: Record<string, unknown>, key: string): number | undefined {
   const value = data[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+function buildGameStats({
+  events,
+  frame,
+  players,
+  teams,
+}: {
+  events: SimulationEvent[];
+  frame: SimulationFrame;
+  players: SimulationPlayer[];
+  teams: { home: SimulationTeam; away: SimulationTeam };
+}): GameStats {
+  const teamNameById = new Map([
+    [teams.home.teamId, teams.home.abbreviation],
+    [teams.away.teamId, teams.away.abbreviation],
+  ]);
+  const playerNameById = new Map(players.map((player) => [player.playerId, player.name]));
+  const playerTeamIds = Object.fromEntries(players.map((player) => [player.playerId, player.teamId]));
+  const teamFouls: Record<string, number> = {
+    [teams.home.teamId]: 0,
+    [teams.away.teamId]: 0,
+  };
+  const playerPoints: Record<string, number> = {};
+  const playerFouls: Record<string, number> = {};
+
+  for (const event of events) {
+    if (event.iteration > frame.iteration) continue;
+
+    const teamId = event.teamId ?? '';
+    const playerId = event.playerId ?? '';
+    if (event.type === 'foul' && teamId) {
+      teamFouls[teamId] = (teamFouls[teamId] ?? 0) + 1;
+      if (playerId) playerFouls[playerId] = (playerFouls[playerId] ?? 0) + 1;
+    }
+
+    if (event.type === 'shot_made' && playerId) {
+      const points = getNumericData(event.data, 'pointsScored');
+      if (points !== undefined) playerPoints[playerId] = (playerPoints[playerId] ?? 0) + points;
+    }
+  }
+
+  return {
+    score: { home: frame.score.home, away: frame.score.away },
+    teamIds: { home: teams.home.teamId, away: teams.away.teamId },
+    teamNames: Object.fromEntries(teamNameById),
+    teamFouls,
+    playerNames: Object.fromEntries(playerNameById),
+    playerTeamIds,
+    playerPoints,
+    playerFouls,
+  };
+}
+
+function mapStatsToNames(stats: Record<string, number>, names: Record<string, string>): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(stats).flatMap(([id, value]) => {
+      const name = names[id];
+      return name ? [[name, value]] : [];
+    }),
+  );
+}
+
 export function buildCommentarySnapshot({
   events,
   frame,
+  previousFrame = null,
+  previousTopFact = null,
   totalFrames,
   players,
   teams,
 }: {
   events: SimulationEvent[];
   frame: SimulationFrame;
+  previousFrame?: SimulationFrame | null;
+  previousTopFact?: CommentaryFact | null;
   totalFrames: number;
   players: SimulationPlayer[];
   teams: { home: SimulationTeam; away: SimulationTeam };
@@ -111,58 +254,25 @@ export function buildCommentarySnapshot({
     };
   });
 
-  const teamFouls: Record<string, number> = {
-    [teams.home.abbreviation]: 0,
-    [teams.away.abbreviation]: 0,
-  };
-  const playerPoints: Record<string, number> = {};
-  const playerFouls: Record<string, number> = {};
-  const teamFoulsById: Record<string, number> = {};
-  const playerPointsById: Record<string, number> = {};
-  const playerFoulsById: Record<string, number> = {};
-
-  for (const event of currentEvents) {
-    const teamName = teamNameById.get(event.teamId ?? '');
-    const teamId = event.teamId ?? '';
-    const playerId = event.playerId ?? '';
-    if (event.type === 'foul' && teamName) {
-      teamFouls[teamName] = (teamFouls[teamName] ?? 0) + 1;
-      teamFoulsById[teamId] = (teamFoulsById[teamId] ?? 0) + 1;
-      if (playerId) playerFoulsById[playerId] = (playerFoulsById[playerId] ?? 0) + 1;
-      const playerName = playerNameById.get(playerId);
-      if (playerName) playerFouls[playerName] = (playerFouls[playerName] ?? 0) + 1;
-    }
-
-    if (event.type === 'shot_made' && event.playerId) {
-      const playerName = playerNameById.get(event.playerId);
-      const points = getNumericData(event.data, 'pointsScored');
-      if (playerName && points !== undefined) {
-        playerPoints[playerName] = (playerPoints[playerName] ?? 0) + points;
-        playerPointsById[playerId] = (playerPointsById[playerId] ?? 0) + points;
-      }
-    }
-  }
-
-  const statsNow: GameStats = {
-    score: { home: frame.score.home, away: frame.score.away },
-    teamIds: { home: teams.home.teamId, away: teams.away.teamId },
-    teamNames: Object.fromEntries(teamNameById),
-    teamFouls: teamFoulsById,
-    playerNames: Object.fromEntries(playerNameById),
-    playerTeamIds: Object.fromEntries(players.map((player) => [player.playerId, player.teamId])),
-    playerPoints: playerPointsById,
-    playerFouls: playerFoulsById,
-  };
-  const facts: readonly CommentaryFact[] = factExtractor.extract(events, frame.iteration, totalFrames, statsNow);
+  const statsNow = buildGameStats({ events, frame, players, teams });
+  const previousStats = previousFrame ? buildGameStats({ events, frame: previousFrame, players, teams }) : null;
+  const facts: readonly CommentaryFact[] = factExtractor.extract(
+    events,
+    frame.iteration,
+    totalFrames,
+    statsNow,
+    previousStats,
+    previousTopFact,
+  );
   return {
     f: frame.iteration,
     tf: totalFrames,
     ev: recentEvents,
     st: {
       sc: { h: frame.score.home, a: frame.score.away },
-      tf: teamFouls,
-      pp: playerPoints,
-      pf: playerFouls,
+      tf: mapStatsToNames(statsNow.teamFouls, Object.fromEntries(teamNameById)),
+      pp: mapStatsToNames(statsNow.playerPoints, Object.fromEntries(playerNameById)),
+      pf: mapStatsToNames(statsNow.playerFouls, Object.fromEntries(playerNameById)),
     },
     facts,
     topFact: facts[0] ?? null,
@@ -170,6 +280,7 @@ export function buildCommentarySnapshot({
 }
 
 export function buildMatchCommentarySnapshots(simulation: SimulationResponse): CommentarySnapshot[] {
+  factExtractor.reset();
   const framesByIteration = new Map(simulation.frames.map((frame) => [frame.iteration, frame]));
   const significantFrames = [
     ...new Set(
@@ -178,20 +289,25 @@ export function buildMatchCommentarySnapshots(simulation: SimulationResponse): C
         .map((event) => event.iteration),
     ),
   ].sort((first, second) => first - second);
-  const eventFrames = sampleCommentaryFrames(significantFrames);
-
-  return eventFrames.flatMap((iteration) => {
+  const totalFrames = Math.max(1, simulation.frames.length - 1);
+  const eventFrames = sampleCommentaryFrames(significantFrames, totalFrames);
+  const snapshots: CommentarySnapshot[] = [];
+  let previousTopFact: CommentaryFact | null = null;
+  for (const iteration of eventFrames) {
     const frame = framesByIteration.get(iteration);
-    if (!frame) return [];
+    if (!frame) continue;
 
-    return [
-      buildCommentarySnapshot({
-        events: simulation.events,
-        frame,
-        totalFrames: Math.max(1, simulation.frames.length - 1),
-        players: simulation.players,
-        teams: simulation.teams,
-      }),
-    ];
-  });
+    const snapshot = buildCommentarySnapshot({
+      events: simulation.events,
+      frame,
+      previousFrame: framesByIteration.get(iteration - 1) ?? null,
+      previousTopFact,
+      totalFrames,
+      players: simulation.players,
+      teams: simulation.teams,
+    });
+    snapshots.push(snapshot);
+    previousTopFact = snapshot.topFact;
+  }
+  return snapshots;
 }

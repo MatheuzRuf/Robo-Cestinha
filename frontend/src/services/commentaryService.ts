@@ -44,7 +44,7 @@ export async function generateCommentaryBatch(
     recentCommentary = [
       ...recentCommentary,
       ...payload.commentaries.map(({ c }) => c).filter((commentary): commentary is string => commentary !== null),
-    ].slice(-5);
+    ].slice(-3);
   }
 
   return commentaries;
