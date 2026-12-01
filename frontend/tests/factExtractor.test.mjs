@@ -36,14 +36,13 @@ function event(iteration, sequence, type, teamId, playerId, pointsScored) {
 
 const extractor = new FactExtractor();
 
-test('samples 1.5 times the previous commentary checkpoints', () => {
+test('samples only the opening and closing commentary moments', () => {
   const frames = Array.from({ length: 100 }, (_, index) => index);
   const sampled = sampleCommentaryFrames(frames);
 
-  assert.equal(sampled.length, 30);
-  assert.equal(sampled[0], frames[0]);
-  assert.equal(sampled.at(-1), frames.at(-1));
-  assert.ok(sampled.every((frame, index) => index === 0 || frame > sampled[index - 1]));
+  assert.deepEqual(sampled, [frames[0], frames.at(-1)]);
+  assert.deepEqual(sampleCommentaryFrames([7]), [7]);
+  assert.deepEqual(sampleCommentaryFrames([]), []);
 });
 
 test('extracts cumulative scorer and recent scoring facts from full history', () => {

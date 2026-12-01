@@ -3,7 +3,7 @@ import { createContext, useContext, useMemo, useState } from 'react';
 import { enUS } from './locales/en-US';
 import { ptBR } from './locales/pt-BR';
 
-type Locale = 'en-US' | 'pt-BR';
+export type Locale = 'en-US' | 'pt-BR';
 type TranslationKey = string;
 
 const messages: Record<Locale, Record<string, unknown>> = {

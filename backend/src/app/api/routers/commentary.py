@@ -29,7 +29,7 @@ async def generate_commentary_batch(
         snapshot.model_dump(exclude_none=True) for snapshot in payload.snapshots
     ]
     commentary = await CommentaryService().generate_batch(
-        snapshots, payload.recent_commentary
+        snapshots, payload.recent_commentary, payload.locale
     )
     return GenerateCommentaryBatchResponse(
         commentaries=[

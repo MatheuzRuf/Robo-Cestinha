@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
+import { CommentaryAudioPlayer } from '../../services/commentaryAudioPlayer';
+import { CommentaryVoiceController } from '../../services/commentaryVoiceController';
 import { simulationService } from '../../services/simulationService';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useTranslation } from '../../lib/i18n/i18n';
 import { getMatchPlaybackProgress, saveMatchPlaybackProgress } from '../../lib/storage/matchPlaybackProgress';
+import { getCommentaryMutedPreference, setCommentaryMutedPreference } from '../../lib/storage/commentaryMutePreference';
 import type { PlayerState, Team } from '../../types/game';
 import type { SimulationResponse } from '../../types/matchBroadcast';
 import { useGameFrames } from './hooks/useGameFrames';
@@ -38,7 +41,7 @@ export default function MatchBroadcast() {
   );
   const sessionHash = activeSession?.sessionHash ?? null;
   const userId = activeSession?.userId ?? null;
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const requestController = useRef<AbortController | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const [simulation, setSimulation] = useState<SimulationResponse | null>(null);
@@ -50,11 +53,31 @@ export default function MatchBroadcast() {
   const [isPending, setIsPending] = useState(true);
   const [isPreparingCommentary, setIsPreparingCommentary] = useState(false);
   const [commentaryByFrame, setCommentaryByFrame] = useState<Map<number, string>>(new Map());
+  const [isCommentaryMuted, setIsCommentaryMuted] = useState(getCommentaryMutedPreference);
+  const commentaryAudioPlayerRef = useRef<CommentaryAudioPlayer | null>(null);
+  const commentaryVoiceControllerRef = useRef<CommentaryVoiceController | null>(null);
+  const initialCommentaryMutedRef = useRef(isCommentaryMuted);
+  const lastCommentaryFrameRef = useRef<number | null>(null);
+  const simulationMatchIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const syncFullMode = () => setIsFullMode(document.fullscreenElement === pageRef.current);
     document.addEventListener('fullscreenchange', syncFullMode);
     return () => document.removeEventListener('fullscreenchange', syncFullMode);
+  }, []);
+
+  useEffect(() => {
+    const player = new CommentaryAudioPlayer({ muted: initialCommentaryMutedRef.current });
+    const voiceController = new CommentaryVoiceController(player);
+    commentaryAudioPlayerRef.current = player;
+    commentaryVoiceControllerRef.current = voiceController;
+    return () => {
+      voiceController.dispose();
+      lastCommentaryFrameRef.current = null;
+      player.dispose();
+      commentaryAudioPlayerRef.current = null;
+      commentaryVoiceControllerRef.current = null;
+    };
   }, []);
 
   const toggleFullMode = useCallback(async () => {
@@ -72,7 +95,16 @@ export default function MatchBroadcast() {
     }
   }, []);
 
+  const handleMuteToggled = useCallback((muted: boolean) => {
+    setIsCommentaryMuted(muted);
+    setCommentaryMutedPreference(muted);
+    commentaryAudioPlayerRef.current?.setMuted(muted);
+  }, []);
+
   const loadSimulation = useCallback(async () => {
+    lastCommentaryFrameRef.current = null;
+    simulationMatchIdRef.current = null;
+    commentaryVoiceControllerRef.current?.cancelPending();
     requestController.current?.abort();
     requestController.current = null;
 
@@ -109,7 +141,7 @@ export default function MatchBroadcast() {
       setIsPreparingCommentary(commentarySnapshots.length > 0);
       let generatedCommentary: CommentaryFrameResult[] = [];
       try {
-        generatedCommentary = await generateCommentaryBatch(commentarySnapshots, controller.signal);
+        generatedCommentary = await generateCommentaryBatch(commentarySnapshots, controller.signal, locale);
       } catch {
         if (controller.signal.aborted) return;
       }
@@ -125,7 +157,7 @@ export default function MatchBroadcast() {
         } else if (snapshot.f >= Math.ceil(totalFrames * 0.9)) {
           commentary.set(
             snapshot.f,
-            FALLBACK_COMMENTARY_LINES[Math.floor(Math.random() * FALLBACK_COMMENTARY_LINES.length)],
+            FALLBACK_COMMENTARY_LINES[locale][Math.floor(Math.random() * FALLBACK_COMMENTARY_LINES[locale].length)],
           );
         }
       }
@@ -137,6 +169,7 @@ export default function MatchBroadcast() {
       const restoredFrameIndex = savedIterationIndex >= 0 ? savedIterationIndex : (progress?.frameIndex ?? 0);
       setCommentaryByFrame(commentary);
       setInitialFrameIndex(Math.min(Math.max(0, restoredFrameIndex), data.frames.length - 1));
+      simulationMatchIdRef.current = matchId;
       setSimulation(data);
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -148,7 +181,7 @@ export default function MatchBroadcast() {
         setIsPending(false);
       }
     }
-  }, [matchId, sessionHash, userId]);
+  }, [locale, matchId, sessionHash, userId]);
 
   useEffect(() => {
     void loadSimulation();
@@ -227,6 +260,24 @@ export default function MatchBroadcast() {
         .filter(([frame]) => frame <= currentSimulationFrame.iteration)
         .map(([frame, text]) => ({ frame, text }))
     : [];
+  const latestCommentary = visibleCommentary.at(-1);
+  const latestCommentaryFrame = latestCommentary?.frame ?? null;
+  const latestCommentaryText = latestCommentary?.text ?? null;
+
+  useEffect(() => {
+    if (
+      !simulation ||
+      simulationMatchIdRef.current !== matchId ||
+      latestCommentaryFrame === null ||
+      !latestCommentaryText ||
+      (lastCommentaryFrameRef.current !== null && latestCommentaryFrame <= lastCommentaryFrameRef.current)
+    ) {
+      return;
+    }
+
+    lastCommentaryFrameRef.current = latestCommentaryFrame;
+    if (!isCommentaryMuted) commentaryVoiceControllerRef.current?.trySpeak(latestCommentaryText, locale);
+  }, [isCommentaryMuted, latestCommentaryFrame, latestCommentaryText, locale, matchId, simulation]);
 
   useEffect(() => {
     if (playback.isComplete) setIsVictoryDismissed(false);
@@ -260,6 +311,8 @@ export default function MatchBroadcast() {
 
   function restartPlayback() {
     setIsVictoryDismissed(false);
+    lastCommentaryFrameRef.current = null;
+    commentaryVoiceControllerRef.current?.cancelPending();
     playback.restart();
     const firstFrame = simulation?.frames[0];
     if (!sessionHash || !userId || !firstFrame) return;
@@ -296,9 +349,7 @@ export default function MatchBroadcast() {
       : [];
     const priorRimEvents =
       iteration > 0
-        ? simulation.events.filter(
-            (event) => event.iteration === iteration - 1 && RIM_CONTACT_EVENTS.has(event.type),
-          )
+        ? simulation.events.filter((event) => event.iteration === iteration - 1 && RIM_CONTACT_EVENTS.has(event.type))
         : [];
     const events = [...frameEvents, ...priorRimEvents, ...finalFrameMadeShots];
     if (!events.length) return [];
@@ -341,14 +392,12 @@ export default function MatchBroadcast() {
         // On the kickoff frame (K+1) players have already moved toward kickoff
         // slots; look the shooter up from the previous frame first.
         const shooterPosition = event.playerId
-          ? (eventIter === iteration
-              ? positionsById.get(event.playerId)
-              : (previousPositionsById.get(event.playerId) ?? positionsById.get(event.playerId)))
+          ? eventIter === iteration
+            ? positionsById.get(event.playerId)
+            : (previousPositionsById.get(event.playerId) ?? positionsById.get(event.playerId))
           : undefined;
         const points = Number(event.data.pointsScored ?? event.data.shotValue ?? 2);
-        const assistName = event.targetPlayerId
-          ? shortNameFor(playersById.get(event.targetPlayerId)?.name)
-          : null;
+        const assistName = event.targetPlayerId ? shortNameFor(playersById.get(event.targetPlayerId)?.name) : null;
         effects.push({
           kind: 'score',
           sequence: event.sequence,
@@ -420,9 +469,7 @@ export default function MatchBroadcast() {
           playerId: event.playerId ?? null,
           playerName: shortNameFor(playersById.get(event.playerId ?? '')?.name),
           playerPos: playerPos(event.playerId),
-          defenderName: event.targetPlayerId
-            ? shortNameFor(playersById.get(event.targetPlayerId)?.name)
-            : null,
+          defenderName: event.targetPlayerId ? shortNameFor(playersById.get(event.targetPlayerId)?.name) : null,
           teamAbbreviation: abbreviationOf(event.playerId),
         });
       }
@@ -437,18 +484,15 @@ export default function MatchBroadcast() {
   const hasFinalFrameMadeShot = isFinalFrame
     ? Boolean(
         currentSimulationFrame &&
-          simulation?.events.some(
-            (event) => event.iteration === currentSimulationFrame.iteration && event.type === 'shot_made',
-          ),
+        simulation?.events.some(
+          (event) => event.iteration === currentSimulationFrame.iteration && event.type === 'shot_made',
+        ),
       )
     : false;
   useEffect(() => {
     if (!hasFinalFrameMadeShot) return;
     setVictoryDelayDone(false);
-    const id = window.setTimeout(
-      () => setVictoryDelayDone(true),
-      Math.round(playback.transitionDurationMs + 450),
-    );
+    const id = window.setTimeout(() => setVictoryDelayDone(true), Math.round(playback.transitionDurationMs + 450));
     return () => window.clearTimeout(id);
   }, [hasFinalFrameMadeShot, playback.transitionDurationMs]);
 
@@ -458,13 +502,14 @@ export default function MatchBroadcast() {
     !isFinalFrame &&
     Boolean(
       currentSimulationFrame &&
-        simulation?.events.some(
-          (event) =>
-            event.iteration === currentSimulationFrame.iteration && event.type === 'shot_made',
-        ),
+      simulation?.events.some(
+        (event) => event.iteration === currentSimulationFrame.iteration && event.type === 'shot_made',
+      ),
     );
   const displayedScore =
-    hasInFlightMadeShot && previousSimulationFrame ? previousSimulationFrame.score : (currentSimulationFrame?.score ?? null);
+    hasInFlightMadeShot && previousSimulationFrame
+      ? previousSimulationFrame.score
+      : (currentSimulationFrame?.score ?? null);
 
   const matchStats = useMemo(() => (simulation ? deriveMatchStats(simulation) : null), [simulation]);
   const matchTrophies = useMemo(
@@ -578,6 +623,8 @@ export default function MatchBroadcast() {
                   messages={visibleCommentary}
                   currentFrame={currentSimulationFrame.iteration}
                   isTyping={false}
+                  muted={isCommentaryMuted}
+                  onMuteToggled={handleMuteToggled}
                 />
               </aside>
             )}

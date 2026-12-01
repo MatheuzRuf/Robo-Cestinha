@@ -7,11 +7,13 @@ import http.client
 import json
 import logging
 import re
+from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 logger = logging.getLogger(__name__)
 
+CommentaryLocale = Literal["en-US", "pt-BR"]
 _ENDPOINT = "https://text.pollinations.ai/openai"
 _MODEL = "openai"
 _TIMEOUT_SECONDS = 10
@@ -49,6 +51,14 @@ _SYSTEM_PROMPT = (
     "indicate an end-of-game situation. Keep each sentence energetic and at most "
     "14 words. Example style: 'Clowney jumps the lane and Brooklyn steals the momentum!'"
 )
+_LANGUAGE_INSTRUCTIONS: dict[CommentaryLocale, str] = {
+    "en-US": "Write every commentary line in English.",
+    "pt-BR": (
+        "Escreva cada comentário em português brasileiro natural e fluente. "
+        "Traduza os fatos e reações para português, mantendo nomes próprios e "
+        "valores numéricos exatamente como foram fornecidos."
+    ),
+}
 _BATCH_SIZE = 10
 
 
@@ -59,6 +69,7 @@ class CommentaryService:
         self,
         snapshots: list[dict[str, object]],
         recent_commentary: list[str] | None = None,
+        locale: CommentaryLocale = "en-US",
     ) -> list[dict[str, object]]:
         """Generate commentary for snapshots in groups of ten.
 
@@ -82,7 +93,10 @@ class CommentaryService:
         for group in groups:
             try:
                 generated = await asyncio.to_thread(
-                    self._generate_batch_sync, group, recent.copy()
+                    self._generate_batch_sync,
+                    group,
+                    recent.copy(),
+                    locale,
                 )
             except (
                 HTTPError,
@@ -103,7 +117,7 @@ class CommentaryService:
                 generated = [
                     {
                         "f": snapshot["f"],
-                        "c": _fallback_commentary(snapshot),
+                        "c": _fallback_commentary(snapshot, locale),
                     }
                     for snapshot in group
                 ]
@@ -129,6 +143,7 @@ class CommentaryService:
     def _generate_batch_sync(
         snapshots: list[dict[str, object]],
         recent_commentary: list[str] | None = None,
+        locale: CommentaryLocale = "en-US",
     ) -> list[dict[str, object]]:
         """Generate and validate commentary for one batch of up to ten frames.
 
@@ -149,11 +164,15 @@ class CommentaryService:
         payload = {
             "model": _MODEL,
             "messages": [
-                {"role": "system", "content": _SYSTEM_PROMPT},
+                {
+                    "role": "system",
+                    "content": f"{_SYSTEM_PROMPT}\n{_LANGUAGE_INSTRUCTIONS[locale]}",
+                },
                 {
                     "role": "user",
                     "content": json.dumps(
                         {
+                            "locale": locale,
                             "recent_commentary": (
                                 recent_commentary or []
                             )[-_RECENT_COMMENTARY_WINDOW_SIZE:],
@@ -183,14 +202,20 @@ class CommentaryService:
         except (KeyError, IndexError, TypeError, json.JSONDecodeError):
             logger.warning("Commentary provider returned an invalid batch.")
             return [
-                {"f": snapshot["f"], "c": _fallback_commentary(snapshot)}
+                {
+                    "f": snapshot["f"],
+                    "c": _fallback_commentary(snapshot, locale),
+                }
                 for snapshot in snapshots
             ]
 
         if not isinstance(generated, list):
             logger.warning("Commentary provider returned an invalid batch.")
             return [
-                {"f": snapshot["f"], "c": _fallback_commentary(snapshot)}
+                {
+                    "f": snapshot["f"],
+                    "c": _fallback_commentary(snapshot, locale),
+                }
                 for snapshot in snapshots
             ]
 
@@ -217,20 +242,23 @@ class CommentaryService:
             ):
                 normalized = None
             results_by_frame[frame] = normalized or _fallback_commentary(
-                snapshot
+                snapshot, locale
             )
 
         return [
             {
                 "f": snapshot["f"],
                 "c": results_by_frame.get(snapshot["f"])
-                or _fallback_commentary(snapshot),
+                or _fallback_commentary(snapshot, locale),
             }
             for snapshot in snapshots
         ]
 
 
-def _fallback_commentary(snapshot: dict[str, object]) -> str:
+def _fallback_commentary(
+    snapshot: dict[str, object],
+    locale: CommentaryLocale = "en-US",
+) -> str:
     events = snapshot.get("ev", [])
     significant_types = {
         "score",
@@ -262,6 +290,43 @@ def _fallback_commentary(snapshot: dict[str, object]) -> str:
     team = str(event.get("tm") or "").strip()
     subject = player or team
     event_type = str(event.get("ty") or "").lower()
+
+    if locale == "pt-BR":
+        if event_type == "score":
+            points = event.get("pts")
+            player_points = snapshot.get("st", {}).get("pp", {}).get(player)
+            if player and isinstance(points, int) and isinstance(player_points, int):
+                return f"{player} marca {points} pontos e já soma {player_points}!"
+            if player and isinstance(points, int):
+                return f"{player} converte a cesta de {points} pontos!"
+            return f"{subject or 'O time'} acerta a cesta!"
+        if event_type == "steal":
+            return (
+                f"{subject} intercepta o passe!"
+                if subject
+                else "A defesa intercepta o passe!"
+            )
+        if event_type == "turnover":
+            return (
+                f"{subject} perde a bola — que virada!"
+                if subject
+                else "A bola muda de mãos — que virada!"
+            )
+        if event_type == "block":
+            return (
+                f"{subject} dá um toco e manda a bola de volta!"
+                if subject
+                else "Que toco! A bola volta para o jogo!"
+            )
+        if event_type == "foul":
+            return f"Falta em {subject}!" if subject else "Falta! A posse muda!"
+        if event_type == "timeout":
+            return f"{team or 'O time'} para o jogo — momento decisivo!"
+        if event_type == "substitution":
+            return f"Chegam novas forças para {team or 'o time'}!"
+        if event_type == "quarterend":
+            return "O período termina com a pressão lá no alto!"
+        return f"{subject or 'O jogo'} reserva mais um grande momento!"
 
     if event_type == "score":
         points = event.get("pts")
@@ -410,19 +475,103 @@ def _is_grounded_in_snapshot(
     if any(_contains_entity(commentary, entity) for entity in allowed_entities):
         return True
 
-    words = set(re.findall(r"[a-z]+", commentary.casefold()))
+    words = set(
+        re.findall(r"[^\W\d_]+", commentary.casefold(), flags=re.UNICODE)
+    )
     fact_terms = {
-        "top": {"point", "points", "scorer", "scoring", "high"},
-        "hot": {"point", "points", "scorer", "scoring", "hot", "fire"},
-        "run": {"unanswered", "run", "points", "scoring"},
-        "streak": {"streak", "shot", "shots", "scoring"},
-        "cold": {"scoreless", "scoring", "cold", "points"},
-        "fouls": {"foul", "fouls"},
-        "lead": {"lead", "changes", "change", "tie", "ties"},
-        "close": {"close", "within", "tight"},
-        "blowout": {"lead", "blowout", "ahead"},
-        "endgame": {"endgame", "final", "finish", "frame"},
-        "turnovers": {"turnover", "turnovers", "giveaway"},
+        "top": {
+            "point",
+            "points",
+            "scorer",
+            "scoring",
+            "high",
+            "ponto",
+            "pontos",
+            "cestinha",
+        },
+        "hot": {
+            "point",
+            "points",
+            "scorer",
+            "scoring",
+            "hot",
+            "fire",
+            "ponto",
+            "pontos",
+            "quente",
+        },
+        "run": {
+            "unanswered",
+            "run",
+            "points",
+            "scoring",
+            "sequência",
+            "sequencia",
+            "corrida",
+            "pontos",
+        },
+        "streak": {
+            "streak",
+            "shot",
+            "shots",
+            "scoring",
+            "sequência",
+            "sequencia",
+            "arremesso",
+            "cestas",
+        },
+        "cold": {
+            "scoreless",
+            "scoring",
+            "cold",
+            "points",
+            "sem",
+            "pontuar",
+            "frio",
+        },
+        "fouls": {"foul", "fouls", "falta", "faltas"},
+        "lead": {
+            "lead",
+            "changes",
+            "change",
+            "tie",
+            "ties",
+            "vantagem",
+            "liderança",
+            "lideranca",
+            "empate",
+            "virada",
+        },
+        "close": {
+            "close",
+            "within",
+            "tight",
+            "apertado",
+            "próximo",
+            "proximo",
+            "diferença",
+            "diferenca",
+        },
+        "blowout": {"lead", "blowout", "ahead", "vantagem", "lidera"},
+        "endgame": {
+            "endgame",
+            "final",
+            "finish",
+            "frame",
+            "fim",
+            "termina",
+            "decisão",
+            "decisao",
+        },
+        "turnovers": {
+            "turnover",
+            "turnovers",
+            "giveaway",
+            "perda",
+            "perdas",
+            "erro",
+            "erros",
+        },
     }
     return any(
         words & fact_terms.get(str(fact.get("k")), set())

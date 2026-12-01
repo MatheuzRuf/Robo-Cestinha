@@ -1,6 +1,7 @@
 import asyncio
 import json
 from unittest.mock import patch
+from urllib.error import URLError
 
 from app.domain.commentary.service import CommentaryService, _normalize_commentary
 
@@ -80,7 +81,55 @@ def test_generate_batch_requests_ten_snapshots_in_one_provider_call():
     assert "Avoid generic reactions" in body["messages"][0]["content"]
     assert "Use the supplied fx facts" in body["messages"][0]["content"]
     assert "do not repeat" in body["messages"][0]["content"]
+    assert content["locale"] == "en-US"
     assert body["max_tokens"] == 300
+
+
+def test_generate_batch_requests_brazilian_portuguese_commentary():
+    snapshot = _snapshot()
+    response_body = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps(
+                        [{"f": snapshot["f"], "c": "Jordan converte mais uma cesta importante!"}]
+                    )
+                }
+            }
+        ]
+    }
+
+    with patch("app.domain.commentary.service.urlopen") as response:
+        mock_response = response.return_value.__enter__.return_value
+        mock_response.status = 200
+        mock_response.read.return_value = json.dumps(response_body).encode()
+
+        results = asyncio.run(
+            CommentaryService().generate_batch([snapshot], locale="pt-BR")
+        )
+
+    request = response.call_args.args[0]
+    body = json.loads(request.data)
+    content = json.loads(body["messages"][1]["content"])
+    assert results == [
+        {"f": snapshot["f"], "c": "Jordan converte mais uma cesta importante!"}
+    ]
+    assert content["locale"] == "pt-BR"
+    assert "português brasileiro natural e fluente" in body["messages"][0]["content"]
+
+
+def test_generate_batch_uses_portuguese_fallback_when_provider_fails():
+    with patch(
+        "app.domain.commentary.service.urlopen",
+        side_effect=URLError("provider unavailable"),
+    ):
+        results = asyncio.run(
+            CommentaryService().generate_batch([_snapshot()], locale="pt-BR")
+        )
+
+    assert results == [
+        {"f": 30, "c": "Jordan marca 2 pontos e já soma 8!"}
+    ]
 
 
 def test_generate_batch_replaces_wrong_score_with_frame_grounded_fallback():

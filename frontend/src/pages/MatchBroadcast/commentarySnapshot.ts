@@ -58,13 +58,22 @@ export const SIGNIFICANT_COMMENTARY_EVENTS = new Set([
 const RECENT_EVENT_WINDOW_SIZE = 40;
 const factExtractor = new FactExtractor();
 
-export const FALLBACK_COMMENTARY_LINES = [
-  'The crowd is on its feet!',
-  'This is getting intense!',
-  'You can feel the energy in the arena!',
-  'Every possession matters now!',
-  'What a finish to this game!',
-] as const;
+export const FALLBACK_COMMENTARY_LINES = {
+  'en-US': [
+    'The crowd is on its feet!',
+    'This is getting intense!',
+    'You can feel the energy in the arena!',
+    'Every possession matters now!',
+    'What a finish to this game!',
+  ],
+  'pt-BR': [
+    'A torcida está de pé!',
+    'O jogo está pegando fogo!',
+    'A energia da arena está incrível!',
+    'Cada posse de bola é decisiva!',
+    'Que final emocionante!',
+  ],
+} as const;
 
 function getNumericData(data: Record<string, unknown>, key: string): number | undefined {
   const value = data[key];

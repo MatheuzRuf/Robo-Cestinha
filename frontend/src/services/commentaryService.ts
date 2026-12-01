@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/api';
+import type { Locale } from '../lib/i18n/i18n';
 import type { CommentarySnapshot } from '../pages/MatchBroadcast/commentarySnapshot';
 import { serializeCommentarySnapshot } from '../pages/MatchBroadcast/commentarySnapshotPayload';
 
@@ -12,6 +13,7 @@ export interface CommentaryFrameResult {
 export async function generateCommentaryBatch(
   snapshots: CommentarySnapshot[],
   signal: AbortSignal,
+  locale: Locale = 'en-US',
 ): Promise<CommentaryFrameResult[]> {
   if (snapshots.length === 0) return [];
 
@@ -25,6 +27,7 @@ export async function generateCommentaryBatch(
       body: JSON.stringify({
         snapshots: batch.map(serializeCommentarySnapshot),
         recent_commentary: recentCommentary,
+        locale,
       }),
       signal,
     });
@@ -40,9 +43,7 @@ export async function generateCommentaryBatch(
     commentaries.push(...payload.commentaries);
     recentCommentary = [
       ...recentCommentary,
-      ...payload.commentaries
-        .map(({ c }) => c)
-        .filter((commentary): commentary is string => commentary !== null),
+      ...payload.commentaries.map(({ c }) => c).filter((commentary): commentary is string => commentary !== null),
     ].slice(-5);
   }
 

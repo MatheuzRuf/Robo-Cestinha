@@ -22,9 +22,10 @@ def test_commentary_route_rejects_more_than_forty_events():
 
 
 def test_commentary_batch_route_accepts_forty_event_window(monkeypatch):
-    async def generate_batch(self, snapshots, recent_commentary):
+    async def generate_batch(self, snapshots, recent_commentary, locale):
         assert len(snapshots[0]["ev"]) == 40
         assert recent_commentary == []
+        assert locale == "en-US"
         return [{"f": snapshots[0]["f"], "c": "What a wild run!"}]
 
     monkeypatch.setattr(CommentaryService, "generate_batch", generate_batch)
@@ -46,9 +47,10 @@ def test_commentary_batch_route_accepts_forty_event_window(monkeypatch):
 
 
 def test_commentary_batch_route_preserves_frame_associations(monkeypatch):
-    async def generate_batch(self, snapshots, recent_commentary):
+    async def generate_batch(self, snapshots, recent_commentary, locale):
         assert [snapshot["f"] for snapshot in snapshots] == [10, 20]
         assert recent_commentary == ["Jordan scored on the prior possession!"]
+        assert locale == "pt-BR"
         assert snapshots[0]["fx"] == [
             {"k": "hot", "t": "Jordan: 8 pts in last 10 frames"}
         ]
@@ -71,6 +73,7 @@ def test_commentary_batch_route_preserves_frame_associations(monkeypatch):
             for frame in (10, 20)
         ],
         "recent_commentary": ["Jordan scored on the prior possession!"],
+        "locale": "pt-BR",
     }
 
     with TestClient(app) as client:

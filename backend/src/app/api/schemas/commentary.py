@@ -66,6 +66,7 @@ class GenerateCommentaryBatchRequest(BaseModel):
 
     snapshots: list[CommentarySnapshotSchema] = Field(max_length=250)
     recent_commentary: list[str] = Field(default_factory=list, max_length=5)
+    locale: Literal["en-US", "pt-BR"] = "en-US"
 
 
 class CommentaryFrameResponse(BaseModel):
