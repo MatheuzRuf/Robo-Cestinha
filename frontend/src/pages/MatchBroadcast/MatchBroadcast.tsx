@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { CommentaryAudioPlayer } from '../../services/commentaryAudioPlayer';
@@ -30,6 +30,7 @@ import { SimulationEvents } from './components/SimulationEvents/SimulationEvents
 import { SimulationProgress } from './components/SimulationProgress/SimulationProgress';
 import { CommentaryChat } from './components/CommentaryChat/CommentaryChat';
 import { VictoryOverlay } from './components/VictoryOverlay/VictoryOverlay';
+import { getTournamentOutcome, type TournamentStats } from './tournamentCelebration';
 import { TrophyShowcase } from '../../components/TrophyShowcase';
 import { deriveMatchStats, deriveMatchTrophies } from '../MatchStats/stats';
 import { generateCommentaryBatch, type CommentaryFrameResult } from '../../services/commentaryService';
@@ -42,6 +43,13 @@ const NO_LEGENDS_SIDES: ('home' | 'away')[] = [];
 // Effects that must only fire when the ball physically reaches the rim: an
 // intercepted or scored basket is tied to the start of the *following* frame.
 const RIM_CONTACT_EVENTS = new Set(['shot_made', 'shot_missed', 'rebound']);
+
+interface TournamentResult {
+  matchId: string;
+  stats: TournamentStats;
+  playerTeamWon: boolean;
+  headline: 'champions' | 'runner_up' | 'eliminated';
+}
 
 export default function MatchBroadcast() {
   const { matchId: routeMatchId } = useParams();
@@ -56,6 +64,20 @@ export default function MatchBroadcast() {
   const legendsSides = useBracketStore((state) =>
     sessionHash ? (state.legendsSidesBySessionHash[sessionHash]?.[matchId] ?? NO_LEGENDS_SIDES) : NO_LEGENDS_SIDES,
   );
+  const bracketStatus = useBracketStore((state) => state.status);
+  const bracketSessionHash = useBracketStore((state) => state.sessionHash);
+  const bracketUserId = useBracketStore((state) => state.userId);
+  const loadBracket = useBracketStore((state) => state.loadBracket);
+  const bracketRoundNumber = useBracketStore((state) => {
+    for (const round of state.bracket?.rounds ?? []) {
+      if (round.matches.some((match) => match.match_id === matchId)) return round.round_number;
+    }
+    return null;
+  });
+  const bracketFinalRoundNumber = useBracketStore((state) => {
+    const rounds = state.bracket?.rounds ?? [];
+    return rounds[rounds.length - 1]?.round_number ?? null;
+  });
   const bracketMatchPreview = useBracketStore((state) => {
     for (const round of state.bracket?.rounds ?? []) {
       const found = round.matches.find((match) => match.match_id === matchId);
@@ -75,6 +97,7 @@ export default function MatchBroadcast() {
   const [initialFrameIndex, setInitialFrameIndex] = useState(0);
   const [isFullMode, setIsFullMode] = useState(false);
   const [isVictoryDismissed, setIsVictoryDismissed] = useState(false);
+  const [tournamentResult, setTournamentResult] = useState<TournamentResult | null>(null);
   const [victoryDelayDone, setVictoryDelayDone] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(true);
@@ -94,6 +117,42 @@ export default function MatchBroadcast() {
   const usedFallbackLinesRef = useRef<Set<string>>(new Set());
   const simulationMatchIdRef = useRef<string | null>(null);
   const previousCompleteRef = useRef<boolean>(false);
+  const tournamentResultRef = useRef<TournamentResult | null>(null);
+  const previousMatchIdRef = useRef(matchId);
+
+  const showTournamentResult = useCallback((stats: TournamentStats, playerTeamWon: boolean) => {
+    if (!stats.playerTeamId || tournamentResultRef.current) return;
+
+    const result: TournamentResult = {
+      matchId: stats.simulation.match.matchId,
+      stats,
+      playerTeamWon,
+      headline: playerTeamWon ? 'champions' : stats.roundNumber === stats.finalRoundNumber ? 'runner_up' : 'eliminated',
+    };
+    tournamentResultRef.current = result;
+    setTournamentResult(result);
+  }, []);
+
+  const dismissTournamentResult = useCallback(() => {
+    tournamentResultRef.current = null;
+    setTournamentResult(null);
+  }, []);
+
+  useEffect(() => {
+    if (previousMatchIdRef.current === matchId) return;
+    previousMatchIdRef.current = matchId;
+    tournamentResultRef.current = null;
+    setTournamentResult(null);
+  }, [matchId]);
+
+  useEffect(() => {
+    const bracketContextMatches = bracketSessionHash === sessionHash && bracketUserId === userId;
+    if (!sessionHash || !userId || bracketStatus === 'loading' || (bracketContextMatches && bracketStatus !== 'idle')) {
+      return;
+    }
+
+    void loadBracket({ sessionHash, userId });
+  }, [bracketSessionHash, bracketStatus, bracketUserId, loadBracket, sessionHash, userId]);
 
   useEffect(() => {
     const syncFullMode = () => setIsFullMode(document.fullscreenElement === pageRef.current);
@@ -785,6 +844,55 @@ export default function MatchBroadcast() {
     () => (simulation && matchStats ? deriveMatchTrophies(simulation, matchStats) : []),
     [simulation, matchStats],
   );
+  const tournamentOutcome = useMemo(
+    () =>
+      simulation?.match.matchId === matchId
+        ? getTournamentOutcome({
+            playerTeamId: activeSession?.teamId ?? null,
+            homeTeamId: simulation.teams.home.teamId,
+            awayTeamId: simulation.teams.away.teamId,
+            winnerTeamId: simulation.summary.winnerTeamId,
+            roundNumber: bracketRoundNumber,
+            finalRoundNumber: bracketFinalRoundNumber,
+          })
+        : null,
+    [activeSession?.teamId, bracketFinalRoundNumber, bracketRoundNumber, matchId, simulation],
+  );
+
+  useLayoutEffect(() => {
+    if (
+      !simulation ||
+      !activeSession?.teamId ||
+      !tournamentOutcome ||
+      bracketStatus !== 'ready' ||
+      bracketRoundNumber === null ||
+      bracketFinalRoundNumber === null ||
+      !playback.isComplete ||
+      !victoryDelayDone
+    ) {
+      return;
+    }
+
+    showTournamentResult(
+      {
+        simulation,
+        playerTeamId: activeSession.teamId,
+        roundNumber: bracketRoundNumber,
+        finalRoundNumber: bracketFinalRoundNumber,
+      },
+      tournamentOutcome.kind === 'tournament-win',
+    );
+  }, [
+    activeSession?.teamId,
+    bracketFinalRoundNumber,
+    bracketRoundNumber,
+    bracketStatus,
+    playback.isComplete,
+    showTournamentResult,
+    simulation,
+    tournamentOutcome,
+    victoryDelayDone,
+  ]);
 
   useEffect(() => {
     const wasComplete = previousCompleteRef.current;
@@ -868,7 +976,28 @@ export default function MatchBroadcast() {
                   effects={frameEffects}
                   onPlayEffects={handlePlayCourtEffects}
                 />
-                {playback.isComplete && victoryDelayDone && !isVictoryDismissed && simulation.summary.winnerTeamId ? (
+                {tournamentResult?.matchId === matchId ? (
+                  <VictoryOverlay
+                    homeTeam={tournamentResult.stats.simulation.teams.home}
+                    awayTeam={tournamentResult.stats.simulation.teams.away}
+                    homeScore={tournamentResult.stats.simulation.summary.homeScore}
+                    awayScore={tournamentResult.stats.simulation.summary.awayScore}
+                    winnerTeamId={tournamentResult.stats.simulation.summary.winnerTeamId}
+                    isOvertime={tournamentResult.stats.simulation.simulation.overtimeIterations > 0}
+                    kind={tournamentResult.playerTeamWon ? 'tournament-win' : 'tournament-loss'}
+                    playerTeamId={tournamentResult.stats.playerTeamId}
+                    tournamentHeadline={tournamentResult.headline}
+                    trophiesSlot={
+                      matchTrophies.length ? (
+                        <TrophyShowcase trophies={matchTrophies.slice(0, 4)} variant="compact" />
+                      ) : null
+                    }
+                    onDismiss={dismissTournamentResult}
+                  />
+                ) : playback.isComplete &&
+                  victoryDelayDone &&
+                  !isVictoryDismissed &&
+                  simulation.summary.winnerTeamId ? (
                   <VictoryOverlay
                     homeTeam={simulation.teams.home}
                     awayTeam={simulation.teams.away}

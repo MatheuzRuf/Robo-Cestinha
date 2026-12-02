@@ -1,10 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
+import { TrophyShowcase } from '../../components/TrophyShowcase';
 import { useTranslation } from '../../lib/i18n/i18n';
 import { getMatchPlaybackProgress } from '../../lib/storage/matchPlaybackProgress';
 import { simulationService } from '../../services/simulationService';
 import { useBracketStore } from '../../stores/bracketStore';
 import { useSessionStore } from '../../stores/sessionStore';
+import type { SimulationResponse } from '../../types/matchBroadcast';
+import { VictoryOverlay } from '../MatchBroadcast/components/VictoryOverlay/VictoryOverlay';
+import {
+  getCompletedTournamentMatch,
+  getTournamentOutcomeForSimulation,
+  type TournamentOutcome,
+  type TournamentStats,
+} from '../MatchBroadcast/tournamentCelebration';
+import { deriveMatchStats, deriveMatchTrophies } from '../MatchStats/stats';
 import { RoundColumn } from './components/RoundColumn/RoundColumn';
 import styles from './BracketTree.module.css';
 
@@ -12,6 +22,11 @@ const DEFAULT_ITERATIONS_LIMIT = 1000;
 const roundTitleKeys = ['quarterfinals', 'semifinals', 'final'] as const;
 const matchLabels = ['QF', 'SF', 'F'] as const;
 const NO_LEGENDS_SIDES: ('home' | 'away')[] = [];
+
+interface TournamentResult {
+  stats: TournamentStats;
+  outcome: TournamentOutcome;
+}
 
 export default function BracketTree() {
   const { t } = useTranslation();
@@ -29,6 +44,44 @@ export default function BracketTree() {
   const toggleLegendsSide = useBracketStore((state) => state.toggleLegendsSide);
   const [simulatingMatchIds, setSimulatingMatchIds] = useState<Set<string>>(() => new Set());
   const [simulateError, setSimulateError] = useState<string | null>(null);
+  const [tournamentResult, setTournamentResult] = useState<TournamentResult | null>(null);
+  const tournamentResultRef = useRef(false);
+  const tournamentResultLookupRef = useRef<string | null>(null);
+  const previousSessionHashRef = useRef(activeSession?.sessionHash ?? null);
+  const completedTournamentMatch = useMemo(
+    () => getCompletedTournamentMatch({ bracket, playerTeamId: activeSession?.teamId ?? null }),
+    [activeSession?.teamId, bracket],
+  );
+
+  const showTournamentResult = useCallback((stats: TournamentStats, outcome: TournamentOutcome) => {
+    if (!stats.playerTeamId || tournamentResultRef.current) return;
+    tournamentResultRef.current = true;
+    setTournamentResult({ stats, outcome });
+  }, []);
+
+  const dismissTournamentResult = useCallback(() => {
+    setTournamentResult(null);
+  }, []);
+
+  useEffect(() => {
+    if (previousSessionHashRef.current === (activeSession?.sessionHash ?? null)) return;
+    previousSessionHashRef.current = activeSession?.sessionHash ?? null;
+    tournamentResultRef.current = false;
+    tournamentResultLookupRef.current = null;
+    setTournamentResult(null);
+  }, [activeSession?.sessionHash]);
+
+  const tournamentMatchStats = useMemo(
+    () => (tournamentResult ? deriveMatchStats(tournamentResult.stats.simulation) : null),
+    [tournamentResult],
+  );
+  const tournamentTrophies = useMemo(
+    () =>
+      tournamentResult && tournamentMatchStats
+        ? deriveMatchTrophies(tournamentResult.stats.simulation, tournamentMatchStats)
+        : [],
+    [tournamentMatchStats, tournamentResult],
+  );
 
   useEffect(() => {
     if (!activeSession) {
@@ -39,19 +92,74 @@ export default function BracketTree() {
     void loadBracket({ sessionHash: activeSession.sessionHash, userId: activeSession.userId });
   }, [activeSession, loadBracket, resetBracket]);
 
+  useEffect(() => {
+    const session = activeSession;
+    const playerTeamId = session?.teamId;
+    if (status !== 'ready' || !session || !playerTeamId || !completedTournamentMatch || tournamentResultRef.current) {
+      return;
+    }
+
+    const lookupKey = `${session.sessionHash}:${completedTournamentMatch.matchId}`;
+    if (tournamentResultLookupRef.current === lookupKey) return;
+    tournamentResultLookupRef.current = lookupKey;
+
+    void simulationService
+      .getSimulation({
+        matchId: completedTournamentMatch.matchId,
+        sessionHash: session.sessionHash,
+      })
+      .then((simulation) => {
+        if (!simulation || useSessionStore.getState().activeSessionHash !== session.sessionHash) return;
+        showTournamentResult(
+          {
+            simulation,
+            playerTeamId,
+            roundNumber: completedTournamentMatch.roundNumber,
+            finalRoundNumber: completedTournamentMatch.finalRoundNumber,
+          },
+          completedTournamentMatch.outcome,
+        );
+      })
+      .catch(() => {
+        if (useSessionStore.getState().activeSessionHash === session.sessionHash) {
+          setSimulateError('bracket_tree.errors.simulate_failed');
+        }
+      });
+  }, [activeSession, completedTournamentMatch, showTournamentResult, status]);
+
   const handleQuickSimulate = useCallback(
-    async (matchId: string, legendsSides: readonly ('home' | 'away')[]) => {
+    async (matchId: string, roundNumber: number, legendsSides: readonly ('home' | 'away')[]) => {
       if (!activeSession) return;
       setSimulateError(null);
       setSimulatingMatchIds((current) => new Set(current).add(matchId));
+      let completedTournamentResult: { stats: TournamentStats; outcome: TournamentOutcome } | null = null;
       try {
-        await simulationService.runSimulation({
+        const simulation: SimulationResponse = await simulationService.runSimulation({
           matchId,
           sessionHash: activeSession.sessionHash,
           iterations: DEFAULT_ITERATIONS_LIMIT,
           legendsSides: [...legendsSides],
         });
+        tournamentResultLookupRef.current = `${activeSession.sessionHash}:${matchId}`;
         await loadBracket({ sessionHash: activeSession.sessionHash, userId: activeSession.userId });
+        const finalRoundNumber = bracket?.rounds[bracket.rounds.length - 1]?.round_number ?? null;
+        const outcome = getTournamentOutcomeForSimulation({
+          simulation,
+          playerTeamId: activeSession.teamId,
+          roundNumber,
+          finalRoundNumber,
+        });
+        if (activeSession.teamId && outcome && finalRoundNumber !== null) {
+          completedTournamentResult = {
+            stats: {
+              simulation,
+              playerTeamId: activeSession.teamId,
+              roundNumber,
+              finalRoundNumber,
+            },
+            outcome,
+          };
+        }
       } catch {
         setSimulateError('bracket_tree.errors.simulate_failed');
         await loadBracket({ sessionHash: activeSession.sessionHash, userId: activeSession.userId });
@@ -62,8 +170,11 @@ export default function BracketTree() {
           return next;
         });
       }
+      if (completedTournamentResult) {
+        showTournamentResult(completedTournamentResult.stats, completedTournamentResult.outcome);
+      }
     },
-    [activeSession, loadBracket],
+    [activeSession, bracket, loadBracket, showTournamentResult],
   );
 
   const rounds = bracket?.rounds.map((round) => ({
@@ -107,7 +218,7 @@ export default function BracketTree() {
         },
         onQuickSimulate: () => {
           if (match.match_id) {
-            void handleQuickSimulate(match.match_id, sides);
+            void handleQuickSimulate(match.match_id, round.round_number, sides);
           }
         },
       };
@@ -159,6 +270,25 @@ export default function BracketTree() {
           </section>
         </>
       )}
+      {tournamentResult ? (
+        <VictoryOverlay
+          homeTeam={tournamentResult.stats.simulation.teams.home}
+          awayTeam={tournamentResult.stats.simulation.teams.away}
+          homeScore={tournamentResult.stats.simulation.summary.homeScore}
+          awayScore={tournamentResult.stats.simulation.summary.awayScore}
+          winnerTeamId={tournamentResult.stats.simulation.summary.winnerTeamId}
+          isOvertime={tournamentResult.stats.simulation.simulation.overtimeIterations > 0}
+          kind={tournamentResult.outcome.kind}
+          playerTeamId={tournamentResult.stats.playerTeamId}
+          tournamentHeadline={tournamentResult.outcome.headline}
+          trophiesSlot={
+            tournamentTrophies.length ? (
+              <TrophyShowcase trophies={tournamentTrophies.slice(0, 4)} variant="compact" />
+            ) : null
+          }
+          onDismiss={dismissTournamentResult}
+        />
+      ) : null}
     </main>
   );
 }

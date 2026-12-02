@@ -289,8 +289,13 @@ export const enUS = {
     victory: {
       eyebrow: 'FINAL',
       eyebrow_ot: 'FINAL · OT',
+      tournament_eyebrow: 'TOURNAMENT RESULT',
       winner_headline: '{team} WINS!',
+      champions: 'CHAMPIONS!',
+      runner_up: 'RUNNER-UP',
+      eliminated: 'ELIMINATED',
       dismiss: 'Dismiss match summary',
+      dismiss_tournament: 'Close tournament result',
       show_summary: 'SHOW SUMMARY',
       view_stats: 'VIEW MATCH STATS',
       replay: 'REPLAY MATCH',

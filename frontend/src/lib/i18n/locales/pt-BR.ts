@@ -289,8 +289,13 @@ export const ptBR = {
     victory: {
       eyebrow: 'FINAL',
       eyebrow_ot: 'FINAL · PRORROGAÇÃO',
+      tournament_eyebrow: 'RESULTADO DO TORNEIO',
       winner_headline: '{team} VENCE!',
+      champions: 'CAMPEÕES!',
+      runner_up: 'VICE-CAMPEÃO',
+      eliminated: 'ELIMINADO',
       dismiss: 'Fechar resumo da partida',
+      dismiss_tournament: 'Fechar resultado do torneio',
       show_summary: 'MOSTRAR RESUMO',
       view_stats: 'VER ESTATÍSTICAS',
       replay: 'REPETIR PARTIDA',
