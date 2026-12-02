@@ -1,8 +1,6 @@
 import uuid
 
 import pytest
-from sqlalchemy.exc import IntegrityError
-
 from app.db.models import (
     Match,
     MatchEvent,
@@ -19,6 +17,7 @@ from app.domain.matches.errors import (
 )
 from app.domain.matches.repository import MatchRepository, _json_safe
 from app.domain.matches.types import MatchSimulationResult
+from sqlalchemy.exc import IntegrityError
 
 
 class FakeResult:
@@ -239,11 +238,14 @@ async def test_reserve_simulation_creates_and_commits_one_record():
             FakeResult(scalar=None),
         ]
     )
-    record = await MatchRepository(db).reserve_simulation(match_id, iterations=30)
+    record = await MatchRepository(db).reserve_simulation(
+        match_id, iterations=30, legends_sides=["home", "away"]
+    )
     assert db.commits == 1
     assert db.added[0].match_id == match_id
     assert record.id == db.added[0].id
     assert record.random_seed is not None
+    assert db.added[0].legends_sides == ["home", "away"]
 
 
 @pytest.mark.asyncio
@@ -293,6 +295,7 @@ async def test_complete_simulation_persists_result_and_finishes_match():
     )
     await MatchRepository(db).complete_simulation(sim.id, result)
     assert sim.status == "completed"
+    assert sim.policy_version == result.policy_version
     assert match.status == "finished"
     assert match.home_score == 12
     assert match.winner_team_id == home.id

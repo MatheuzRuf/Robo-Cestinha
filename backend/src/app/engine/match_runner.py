@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import random
+from typing import Literal
 
 from app.engine.entities import GameState, LiveTeam
 from app.engine.grid import GRID_HEIGHT, GRID_WIDTH, CourtPosition
+from app.engine.policies import (
+    HEURISTIC_POLICY_VERSION,
+    LEGENDS_POLICY_VERSION,
+    LEGENDS_RL_POLICY_VERSION,
+    ActionPolicy,
+)
 from app.engine.schemas import (
     BallState,
     BallTrajectory,
@@ -25,11 +32,42 @@ from app.engine.state_machine import StateMachine
 class MatchRunner:
     """Prepara o estado e executa os quatro quartos da partida."""
 
-    def __init__(self, home_team: LiveTeam, away_team: LiveTeam, seed: int = 42):
+    def __init__(
+        self,
+        home_team: LiveTeam,
+        away_team: LiveTeam,
+        seed: int = 42,
+        legends_sides: list[Literal["home", "away"]] | None = None,
+        legends_policy: ActionPolicy | None = None,
+    ):
         """Inicializa times, posições e aleatoriedade determinística."""
+        selected_sides = legends_sides or []
+        if any(side not in ("home", "away") for side in selected_sides):
+            raise ValueError("legends_sides must contain only 'home' and/or 'away'")
+        if len(set(selected_sides)) != len(selected_sides):
+            raise ValueError("legends_sides must not contain duplicates")
+        self.legends_sides = [
+            side for side in ("home", "away") if side in selected_sides
+        ]
         self.state = GameState(home_team, away_team)
         self.rng = random.Random(seed)
-        self.fsm = StateMachine(self.rng)
+        legends_team_ids = {
+            team.team_id
+            for side, team in (("home", home_team), ("away", away_team))
+            if side in self.legends_sides
+        }
+        self.policy_version = HEURISTIC_POLICY_VERSION
+        if self.legends_sides:
+            self.policy_version = (
+                LEGENDS_RL_POLICY_VERSION
+                if legends_policy is not None
+                else LEGENDS_POLICY_VERSION
+            )
+        self.fsm = StateMachine(
+            self.rng,
+            legends_team_ids=legends_team_ids,
+            legends_policy=legends_policy,
+        )
 
         # Initialize
         self.state.possession_team_id = home_team.team_id
@@ -173,6 +211,8 @@ class MatchRunner:
             away_score=self.state.away_team.score,
             winner_team_id=winner_team_id,
             termination_reason=termination_reason,
+            legends_sides=self.legends_sides,
+            policy_version=self.policy_version,
         )
 
     def _refill_clock(self) -> bool:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from typing import Literal
 
 from app.domain.matches.engine_adapter import MatchEngineAdapter
 from app.domain.matches.errors import (
@@ -41,6 +42,7 @@ class MatchService:
         session_hash: str,
         match_id: uuid.UUID,
         iterations: int,
+        legends_sides: list[Literal["home", "away"]] | None = None,
     ) -> MatchSimulationResult:
         """Run and persist a simulated match.
 
@@ -48,6 +50,7 @@ class MatchService:
             session_hash: Public session code the match belongs to.
             match_id: Match to simulate.
             iterations: Maximum number of normal-play transitions.
+            legends_sides: Match sides controlled by the Legends policy.
 
         Returns:
             The completed simulation result.
@@ -64,7 +67,10 @@ class MatchService:
             raise InvalidIterationsError(iterations)
 
         context = await self._repository.get_match_context(session_hash, match_id)
-        reserved = await self._repository.reserve_simulation(match_id, iterations)
+        selected_sides = legends_sides or []
+        reserved = await self._repository.reserve_simulation(
+            match_id, iterations, selected_sides
+        )
 
         try:
             engine_result = await asyncio.to_thread(
@@ -72,6 +78,7 @@ class MatchService:
                 context,
                 iterations,
                 reserved.random_seed,
+                selected_sides,
             )
             result = self._engine_adapter.to_domain_result(
                 engine_result, context, iterations
@@ -133,6 +140,8 @@ class MatchService:
             players=list(self._players_payload(view)),
             frames=view.frames,
             events=view.events,
+            legends_sides=view.simulation.legends_sides or [],
+            policy_version=view.simulation.policy_version or "heuristic-v1",
         )
 
     @staticmethod

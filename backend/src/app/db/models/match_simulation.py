@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -31,6 +31,8 @@ class MatchSimulation(Base):
     termination_reason: Mapped[str | None] = mapped_column(String, nullable=True)
     random_seed: Mapped[int | None] = mapped_column(Integer, nullable=True)
     engine_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    legends_sides: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    policy_version: Mapped[str | None] = mapped_column(String, nullable=True)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

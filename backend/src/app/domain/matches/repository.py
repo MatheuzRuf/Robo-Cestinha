@@ -88,12 +88,14 @@ class MatchRepository(BaseRepository):
         self,
         match_id: uuid.UUID,
         iterations: int,
+        legends_sides: list[str] | None = None,
     ) -> SimulationRecord:
         """Create and commit a single running simulation for a match.
 
         Args:
             match_id: Match to reserve a simulation for.
             iterations: Requested iteration limit.
+            legends_sides: Match sides controlled by the Legends policy.
 
         Returns:
             The reserved simulation record.
@@ -114,6 +116,7 @@ class MatchRepository(BaseRepository):
             iterations_completed=0,
             overtime_iterations=0,
             random_seed=random.randrange(0, 2**31),
+            legends_sides=legends_sides or [],
             started_at=datetime.now(UTC),
         )
         await self.add(record)
@@ -147,6 +150,7 @@ class MatchRepository(BaseRepository):
         simulation.overtime_iterations = result.overtime_iterations
         simulation.termination_reason = result.termination_reason
         simulation.engine_version = result.engine_version
+        simulation.policy_version = result.policy_version
         simulation.completed_at = datetime.now(UTC)
 
         await self.add_all(

@@ -4,7 +4,7 @@ import { Button } from '../../components/Button';
 import { CommentaryAudioPlayer } from '../../services/commentaryAudioPlayer';
 import { CommentaryVoiceController } from '../../services/commentaryVoiceController';
 import { simulationService } from '../../services/simulationService';
-import { interleaveFallbackFrames } from './commentaryFrameSampling.ts';
+import { useBracketStore } from '../../stores/bracketStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useTranslation } from '../../lib/i18n/i18n';
 import { getMatchPlaybackProgress, saveMatchPlaybackProgress } from '../../lib/storage/matchPlaybackProgress';
@@ -32,6 +32,7 @@ import {
 import styles from './MatchBroadcast.module.css';
 
 const DEFAULT_ITERATIONS_LIMIT = 1000;
+const NO_LEGENDS_SIDES: ('home' | 'away')[] = [];
 
 // Effects that must only fire when the ball physically reaches the rim: an
 // intercepted or scored basket is tied to the start of the *following* frame.
@@ -46,27 +47,22 @@ export default function MatchBroadcast() {
   );
   const sessionHash = activeSession?.sessionHash ?? null;
   const userId = activeSession?.userId ?? null;
-  const { t, locale } = useTranslation();
+  const requestKey = `${sessionHash ?? ''}:${userId ?? ''}:${matchId}`;
+  const legendsSides = useBracketStore((state) =>
+    sessionHash ? (state.legendsSidesBySessionHash[sessionHash]?.[matchId] ?? NO_LEGENDS_SIDES) : NO_LEGENDS_SIDES,
+  );
+  const { t } = useTranslation();
   const requestController = useRef<AbortController | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const [simulation, setSimulation] = useState<SimulationResponse | null>(null);
+  const [loadedRequestKey, setLoadedRequestKey] = useState<string | null>(null);
   const [initialFrameIndex, setInitialFrameIndex] = useState(0);
   const [isFullMode, setIsFullMode] = useState(false);
   const [isVictoryDismissed, setIsVictoryDismissed] = useState(false);
   const [victoryDelayDone, setVictoryDelayDone] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(true);
-  const [isPreparingCommentary, setIsPreparingCommentary] = useState(false);
-  const [commentaryByFrame, setCommentaryByFrame] = useState<Map<number, string>>(new Map());
-  const [isCommentaryMuted, setIsCommentaryMuted] = useState(getCommentaryMutedPreference);
-  const commentaryAudioPlayerRef = useRef<CommentaryAudioPlayer | null>(null);
-  const commentaryVoiceControllerRef = useRef<CommentaryVoiceController | null>(null);
-  const initialCommentaryMutedRef = useRef(isCommentaryMuted);
-  const lastCommentaryFrameRef = useRef<number | null>(null);
-  const lastCommentaryAtRef = useRef(Date.now());
-  const lastFallbackAtRef = useRef(0);
-  const usedFallbackLinesRef = useRef<Set<string>>(new Set());
-  const simulationMatchIdRef = useRef<string | null>(null);
+  const [needsSetup, setNeedsSetup] = useState(false);
 
   useEffect(() => {
     const syncFullMode = () => setIsFullMode(document.fullscreenElement === pageRef.current);
@@ -120,99 +116,46 @@ export default function MatchBroadcast() {
     requestController.current = null;
 
     if (!sessionHash || !userId) {
-      setIsPending(false);
       return;
     }
 
     const controller = new AbortController();
     requestController.current = controller;
-    setIsPending(true);
-    setSimulation(null);
-    setInitialFrameIndex(0);
-    setIsPreparingCommentary(false);
-    setError(null);
-    setCommentaryByFrame(new Map());
-
     try {
       const stored = await simulationService.getSimulation({
         matchId,
         sessionHash,
         signal: controller.signal,
       });
-      const data =
-        stored ??
-        (await simulationService.runSimulation({
-          matchId,
-          sessionHash,
-          iterations: DEFAULT_ITERATIONS_LIMIT,
-          signal: controller.signal,
-        }));
       if (controller.signal.aborted) return;
-      const commentarySnapshots = buildMatchCommentarySnapshots(data);
-      setIsPreparingCommentary(commentarySnapshots.length > 0);
-      let generatedCommentary: CommentaryFrameResult[] = [];
-      try {
-        generatedCommentary = await generateCommentaryBatch(commentarySnapshots, controller.signal, locale);
-      } catch {
-        if (controller.signal.aborted) return;
+      setError(null);
+      if (!stored) {
+        setSimulation(null);
+        setNeedsSetup(true);
+        setLoadedRequestKey(requestKey);
+        return;
       }
-      if (controller.signal.aborted) return;
-
-      const commentary = new Map<number, string>();
-      const resultByFrame = new Map(generatedCommentary.map((result) => [result.f, result.c]));
-      for (const snapshot of commentarySnapshots) {
-        const generated = resultByFrame.get(snapshot.f)?.trim();
-        if (generated) {
-          commentary.set(snapshot.f, generated);
-        }
-      }
-
-      const totalFrames = Math.max(1, data.frames.length - 1);
-      const framesByIteration = new Map(data.frames.map((frame) => [frame.iteration, frame]));
-      const fallbackFrames = interleaveFallbackFrames(
-        commentarySnapshots.map((snapshot) => snapshot.f),
-        totalFrames,
-      );
-      for (const frame of fallbackFrames) {
-        if (commentary.has(frame)) continue;
-        const simulationFrame = framesByIteration.get(frame);
-        if (!simulationFrame) continue;
-        const pointDiff = Math.abs(simulationFrame.score.home - simulationFrame.score.away);
-        const fallback = pickFallback(
-          frame,
-          totalFrames,
-          pointDiff,
-          locale,
-          Math.random,
-          usedFallbackLinesRef.current,
-        );
-        if (fallback) {
-          commentary.set(frame, fallback);
-          usedFallbackLinesRef.current.add(fallback);
-        }
-      }
-
       const progress = getMatchPlaybackProgress({ sessionHash, userId, matchId });
       const savedIterationIndex = progress
-        ? data.frames.findIndex((frame) => frame.iteration === progress.iteration)
+        ? stored.frames.findIndex((frame) => frame.iteration === progress.iteration)
         : -1;
       const restoredFrameIndex = savedIterationIndex >= 0 ? savedIterationIndex : (progress?.frameIndex ?? 0);
-      setCommentaryByFrame(commentary);
-      lastCommentaryAtRef.current = Date.now();
-      setInitialFrameIndex(Math.min(Math.max(0, restoredFrameIndex), data.frames.length - 1));
-      simulationMatchIdRef.current = matchId;
-      setSimulation(data);
+      setInitialFrameIndex(Math.min(Math.max(0, restoredFrameIndex), stored.frames.length - 1));
+      setSimulation(stored);
+      setNeedsSetup(false);
+      setLoadedRequestKey(requestKey);
     } catch (cause) {
       if (controller.signal.aborted) return;
       setSimulation(null);
       setError(cause instanceof Error ? cause.message : 'Simulation request failed');
+      setLoadedRequestKey(requestKey);
     } finally {
       if (!controller.signal.aborted) {
         setIsPreparingCommentary(false);
         setIsPending(false);
       }
     }
-  }, [locale, matchId, sessionHash, userId]);
+  }, [matchId, requestKey, sessionHash, userId]);
 
   useEffect(() => {
     void loadSimulation();
@@ -222,6 +165,46 @@ export default function MatchBroadcast() {
     };
   }, [loadSimulation]);
 
+  const retryLoadSimulation = useCallback(() => {
+    setIsPending(true);
+    setError(null);
+    void loadSimulation();
+  }, [loadSimulation]);
+
+  const startSimulation = useCallback(async () => {
+    if (!sessionHash || !userId) return;
+
+    requestController.current?.abort();
+    const controller = new AbortController();
+    requestController.current = controller;
+    setIsPending(true);
+    setError(null);
+    setNeedsSetup(false);
+
+    try {
+      const data = await simulationService.runSimulation({
+        matchId,
+        sessionHash,
+        iterations: DEFAULT_ITERATIONS_LIMIT,
+        legendsSides,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      setInitialFrameIndex(0);
+      setSimulation(data);
+      setNeedsSetup(false);
+      setLoadedRequestKey(requestKey);
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setSimulation(null);
+      setError(cause instanceof Error ? cause.message : 'Simulation request failed');
+      setLoadedRequestKey(requestKey);
+    } finally {
+      if (!controller.signal.aborted) setIsPending(false);
+    }
+  }, [legendsSides, matchId, requestKey, sessionHash, userId]);
+
+  const isLoading = isPending || loadedRequestKey !== requestKey;
   const courtFrames = useMemo(() => {
     if (!simulation) return [];
 
@@ -601,7 +584,7 @@ export default function MatchBroadcast() {
         <div className={styles.statusMessage} role="status">
           {t('match_broadcast.simulation.no_active_session')}
         </div>
-      ) : isPending ? (
+      ) : isLoading ? (
         <div className={styles.statusMessage} role="status">
           {t(
             isPreparingCommentary
@@ -609,29 +592,46 @@ export default function MatchBroadcast() {
               : 'match_broadcast.simulation.loading',
           )}
         </div>
+      ) : needsSetup ? (
+        <section className={styles.setupPanel} aria-labelledby="simulation-setup-title">
+          <h1 id="simulation-setup-title">{t('match_broadcast.simulation.setup_title')}</h1>
+          <p>{t('match_broadcast.simulation.legends_description')}</p>
+          <Button variant="primary" onClick={() => void startSimulation()}>
+            {t('match_broadcast.simulation.start')}
+          </Button>
+        </section>
       ) : error || !simulation || !currentSimulationFrame || !playback.frame ? (
         <div className={styles.errorState} role="alert">
           <p>{t('match_broadcast.simulation.error')}</p>
-          <Button variant="outline" onClick={() => void loadSimulation()}>
+          <Button variant="outline" onClick={retryLoadSimulation}>
             {t('match_broadcast.simulation.retry')}
           </Button>
         </div>
       ) : (
         <>
-          <Scoreboard
-            homeTeam={simulation.teams.home}
-            awayTeam={simulation.teams.away}
-            homeScore={displayedScore?.home ?? 0}
-            awayScore={displayedScore?.away ?? 0}
-            possessionTeamId={currentSimulationFrame.possessionTeamId}
-            frameNumber={playback.frameIndex + 1}
-            speed={playback.speed}
-            setSpeed={playback.setSpeed}
-            isComplete={playback.isComplete}
-            isPaused={playback.isPaused}
-            isFullMode={isFullMode}
-            onToggleFullMode={toggleFullMode}
-          />
+          <div className={styles.broadcastHeader}>
+            <p className={styles.policyIndicator} role="status">
+              {simulation.simulation.legendsSides.length > 0
+                ? t('match_broadcast.simulation.legends_active', {
+                    teams: simulation.simulation.legendsSides.map((side) => simulation.teams[side].name).join(' + '),
+                  })
+                : t('match_broadcast.simulation.standard_active')}
+            </p>
+            <Scoreboard
+              homeTeam={simulation.teams.home}
+              awayTeam={simulation.teams.away}
+              homeScore={currentSimulationFrame.score.home}
+              awayScore={currentSimulationFrame.score.away}
+              possessionTeamId={currentSimulationFrame.possessionTeamId}
+              frameNumber={playback.frameIndex + 1}
+              totalFrames={simulation.frames.length}
+              speed={playback.speed}
+              setSpeed={playback.setSpeed}
+              isComplete={playback.isComplete}
+              isFullMode={isFullMode}
+              onToggleFullMode={toggleFullMode}
+            />
+          </div>
           <section className={styles.broadcastMainGrid}>
             <div className={styles.centerColumn}>
               <div className={styles.courtStageWrap}>

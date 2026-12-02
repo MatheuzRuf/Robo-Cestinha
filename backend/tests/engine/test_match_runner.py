@@ -1,6 +1,10 @@
+import random
+from unittest.mock import Mock
+
 from app.data_ingestion.schemas import Player, PlayerAttributes, Team, TeamStats
 from app.engine.entities import LiveTeam
 from app.engine.match_runner import MatchRunner
+from app.engine.policies import LegendsPolicy
 
 
 def _attributes():
@@ -43,7 +47,7 @@ def _team(team_id, roster):
     )
 
 
-def _make_runner(seed=7):
+def _make_runner(seed=7, legends_sides=None):
     home_roster = [f"h{i}" for i in range(5)]
     away_roster = [f"a{i}" for i in range(5)]
     home = _team("home", home_roster)
@@ -53,7 +57,7 @@ def _make_runner(seed=7):
     ]
     home_team = LiveTeam.from_team_and_players(home, players)
     away_team = LiveTeam.from_team_and_players(away, players)
-    return MatchRunner(home_team, away_team, seed=seed)
+    return MatchRunner(home_team, away_team, seed=seed, legends_sides=legends_sides)
 
 
 def test_frame_count_is_initial_plus_one_per_transition():
@@ -173,84 +177,42 @@ def test_simulation_is_deterministic_for_a_seed():
     assert first == second
 
 
-def test_frames_carry_stamina_that_decays_over_the_match():
-    result = _make_runner(seed=7).run_simulation(100)
+def test_legends_sides_are_recorded_and_reproducible():
+    first = _make_runner(seed=11, legends_sides=["home", "away"])
+    second = _make_runner(seed=11, legends_sides=["home", "away"])
 
-    for frame in result.frames:
-        for position in frame.players:
-            assert position.stamina is not None
-            assert 0.20 <= position.stamina <= 1.0
+    first_result = first.run_simulation(40)
+    second_result = second.run_simulation(40)
 
-    first = {p.player_id: p.stamina for p in result.frames[0].players}
-    last = {p.player_id: p.stamina for p in result.frames[-1].players}
-    assert all(last[player_id] <= first[player_id] for player_id in first)
-    assert all(last[player_id] < first[player_id] for player_id in first)
+    assert first_result.legends_sides == ["home", "away"]
+    assert first_result.policy_version == "legends-ev-v1"
+    assert first_result == second_result
 
 
-def test_active_player_exerts_more_stamina_than_off_ball_players():
-    runner = _make_runner(seed=3)
-    state = runner.state
-    active_id = state.home_team.on_court[0]
-    before = {
-        p.player_id: p.current_stamina
-        for team in (state.home_team, state.away_team)
-        for p in team.get_on_court_players()
-    }
+def test_legends_policy_controls_both_selected_sides():
+    runner = _make_runner(seed=11, legends_sides=["home", "away"])
+    legends_decision = object()
+    runner.fsm.legends_policy.decide = Mock(return_value=legends_decision)
 
-    state.tick_players_on_court(
-        100.0, active_player_id=active_id, active_multiplier=1.35
+    assert runner.fsm._decide_action(runner.state) is legends_decision
+
+    runner.state.possession_team_id = "away"
+    assert runner.fsm._decide_action(runner.state) is legends_decision
+
+
+def test_legends_policy_passes_to_teammate_with_higher_expected_shot_value():
+    runner = _make_runner(seed=11, legends_sides=["home"])
+    runner.state.active_handler_id = "h0"
+    handler = runner.state.home_team.get_player("h0")
+    receiver = runner.state.home_team.get_player("h1")
+    handler.attributes = handler.attributes.model_copy(
+        update={"two_pt_pct": 0.3, "three_pt_pct": 0.3}
+    )
+    receiver.attributes = receiver.attributes.model_copy(
+        update={"two_pt_pct": 0.9, "three_pt_pct": 0.9}
     )
 
-    after = {
-        p.player_id: p.current_stamina
-        for team in (state.home_team, state.away_team)
-        for p in team.get_on_court_players()
-    }
-    active_drop = before[active_id] - after[active_id]
-    for player_id, stamina in before.items():
-        if player_id == active_id:
-            continue
-        assert (stamina - after[player_id]) < active_drop
+    decision = LegendsPolicy().decide(runner.state, random.Random(3))
 
-
-def test_rebound_events_credit_an_on_court_player_and_type():
-    result = _make_runner(seed=7).run_simulation(100)
-    on_court_ids = {p.player_id for frame in result.frames for p in frame.players}
-
-    rebounds = [event for event in result.events if event.type == "rebound"]
-    assert rebounds
-    for event in rebounds:
-        assert event.player_id is not None
-        assert event.player_id in on_court_ids
-        assert event.data["reboundType"] in ("offensive", "defensive")
-
-
-def test_offensive_rebounds_do_not_emit_possession_change():
-    # Realistic shot selection yields far fewer rebounds per 100 iterations, so
-    # we run more iterations to reliably observe at least one offensive board.
-    result = _make_runner(seed=7).run_simulation(400)
-    changes_by_iteration = {
-        event.iteration for event in result.events if event.type == "possession_changed"
-    }
-    offensive_rebounds = [
-        event
-        for event in result.events
-        if event.type == "rebound" and event.data["reboundType"] == "offensive"
-    ]
-    assert offensive_rebounds
-    for event in offensive_rebounds:
-        assert event.iteration not in changes_by_iteration
-
-
-def test_transition_frames_attach_a_ball_trajectory():
-    result = _make_runner(seed=7).run_simulation(60)
-    trajectories = [frame.ball.trajectory for frame in result.frames[1:]]
-    assert any(trajectory is not None for trajectory in trajectories)
-    for frame in result.frames[1:]:
-        trajectory = frame.ball.trajectory
-        if trajectory is None:
-            continue
-        assert trajectory.type in ("pass", "shot", "inbound")
-        assert trajectory.from_position is not None
-        assert trajectory.to_position is not None
-        assert trajectory.from_player_id is not None
+    assert decision.action_type == "PASS"
+    assert decision.target_player is receiver

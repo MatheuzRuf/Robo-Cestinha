@@ -200,3 +200,5 @@ class EngineSimulationResult(BaseModel):
     winner_team_id: str = ""
     termination_reason: str = ""
     engine_version: str = "1.0.0"
+    legends_sides: list[str] = Field(default_factory=list)
+    policy_version: str = "heuristic-v1"

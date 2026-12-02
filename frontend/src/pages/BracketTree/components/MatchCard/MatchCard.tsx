@@ -27,6 +27,8 @@ interface MatchCardProps {
   homeScore: number | null;
   awayScore: number | null;
   teams: readonly [MatchTeam | null, MatchTeam | null];
+  legendsSides: readonly ('home' | 'away')[];
+  onToggleLegends: (side: 'home' | 'away') => void;
   tbdLabel: string;
 }
 
@@ -40,6 +42,8 @@ export function MatchCard({
   homeScore,
   awayScore,
   teams,
+  legendsSides,
+  onToggleLegends,
   tbdLabel,
 }: MatchCardProps) {
   const { t } = useTranslation();
@@ -68,6 +72,8 @@ export function MatchCard({
         {teams.map((team, index) => {
           const isUserTeam = Boolean(team && team.id === userTeamId);
           const score = scores[index];
+          const side = index === 0 ? 'home' : 'away';
+          const isLegends = legendsSides.includes(side);
           return (
             <div key={team?.id ?? index} className={styles.team}>
               {team ? (
@@ -86,6 +92,19 @@ export function MatchCard({
               ) : (
                 <span className={styles.emptyTeam}>{tbdLabel}</span>
               )}
+              {team && teams[0] && teams[1] && status === 'ready' && matchId ? (
+                <button
+                  type="button"
+                  className={`${styles.legendsButton} ${isLegends ? styles.legendsButtonActive : ''}`}
+                  aria-pressed={isLegends}
+                  aria-label={t(isLegends ? 'bracket_tree.legends.disable_for' : 'bracket_tree.legends.enable_for', {
+                    team: team.name,
+                  })}
+                  onClick={() => onToggleLegends(side)}
+                >
+                  {t('bracket_tree.legends.label')}
+                </button>
+              ) : null}
               {score != null ? <span className={styles.score}>{score}</span> : null}
             </div>
           );

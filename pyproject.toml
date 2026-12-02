@@ -26,6 +26,11 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.16.8",
 ]
+rl = [
+    "gymnasium>=1.4.0",
+    "sb3-contrib>=2.9.2",
+    "stable-baselines3>=2.9.2",
+]
 
 [tool.uv.sources]
 

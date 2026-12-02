@@ -5,6 +5,7 @@ export interface RunSimulationInput {
   matchId: string;
   sessionHash: string;
   iterations: number;
+  legendsSides?: ('home' | 'away')[];
   signal?: AbortSignal;
 }
 
@@ -32,11 +33,17 @@ function validatePayload(payload: SimulationResponse): SimulationResponse {
 }
 
 export const simulationService = {
-  async runSimulation({ matchId, sessionHash, iterations, signal }: RunSimulationInput): Promise<SimulationResponse> {
+  async runSimulation({
+    matchId,
+    sessionHash,
+    iterations,
+    legendsSides = [],
+    signal,
+  }: RunSimulationInput): Promise<SimulationResponse> {
     const response = await fetch(`${API_BASE_URL}/matches/${encodeURIComponent(matchId)}/simulation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionHash, iterations }),
+      body: JSON.stringify({ sessionHash, iterations, legendsSides }),
       signal,
     });
 
@@ -57,10 +64,9 @@ export const simulationService = {
     signal?: AbortSignal;
   }): Promise<SimulationResponse | null> {
     const query = new URLSearchParams({ session_hash: sessionHash });
-    const response = await fetch(
-      `${API_BASE_URL}/matches/${encodeURIComponent(matchId)}/simulation?${query}`,
-      { signal },
-    );
+    const response = await fetch(`${API_BASE_URL}/matches/${encodeURIComponent(matchId)}/simulation?${query}`, {
+      signal,
+    });
 
     if (response.status === 404) return null;
     if (!response.ok) {

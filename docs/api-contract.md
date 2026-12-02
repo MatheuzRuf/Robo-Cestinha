@@ -9,9 +9,16 @@ Request body:
 ```json
 {
   "sessionHash": "RC-1234",
-  "iterations": 1000
+  "iterations": 1000,
+  "legendsSides": ["home", "away"]
 }
 ```
+
+`legendsSides` é uma lista opcional que aceita `home`, `away` ou ambos. Se
+omitida ou vazia, os dois times usam as heurísticas padrão. Cada lado listado
+usa a política Legends de valor esperado; isso não altera os atributos dos
+jogadores. A resposta registra `simulation.legendsSides` e
+`simulation.policyVersion`.
 
 ## Response
 
