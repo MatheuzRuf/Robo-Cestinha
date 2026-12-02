@@ -120,11 +120,42 @@ def resolve_pass_outcome(
     rng: random.Random,
     safety_boost: float = 0.0,
 ) -> tuple[bool, LivePlayer | None]:
-    """Resolve o passe e retorna sucesso ou o defensor que interceptou."""
-    p_turnover = estimate_pass_turnover_probability(passer, defending_team)
+    """Resolve o passe e retorna sucesso ou o defensor que interceptou.
+
+    Args:
+        safety_boost: Reduz a chance de interceptação; usada na reposição para
+            garantir no mínimo ~95% de sucesso (erro com piso de 5%).
+    """
+    lane_defenders = [
+        (
+            d,
+            point_to_segment_distance(
+                d.court_pos, passer.court_pos, receiver.court_pos
+            ),
+        )
+        for d in defending_team.get_on_court_players()
+        if point_to_segment_distance(d.court_pos, passer.court_pos, receiver.court_pos)
+        <= PASS_INTERCEPT_MAX_DIST
+    ]
+    if not lane_defenders:
+        return True, None
+
+    lane_pressure = sum(
+        d.attributes.steal_rate / (0.5 + dist) for d, dist in lane_defenders
+    )
+    pass_dist = passer.court_pos.distance_to(receiver.court_pos)
+    len_factor = 1.0 + max(0.0, pass_dist - 2.0) * 0.12
+    p_turnover = min(
+        0.32,
+        max(
+            0.03,
+            (passer.attributes.turnover_rate * 0.45 + lane_pressure * 1.1) * len_factor,
+        ),
+    )
+    if safety_boost:
+        p_turnover = min(0.05, p_turnover * (1.0 - min(1.0, safety_boost)))
 
     if rng.random() < p_turnover:
-        # Interceptor escolhido estritamente entre os defensores do corredor.
         steal_weights = [
             max(0.005, d.attributes.steal_rate) / (0.5 + dist)
             for d, dist in lane_defenders
@@ -135,6 +166,26 @@ def resolve_pass_outcome(
         return False, stealer
 
     return True, None
+
+
+def resolve_inbound_receiver(attacking_team: LiveTeam, inbounder_id: str) -> LivePlayer:
+    """Escolhe o recebedor da reposição: o companheiro em quadra mais próximo
+    do repositor, desempatando por menor ``usage_rate`` e depois pela ordem no
+    quinteto (mantém o passe curto e legível)."""
+    inbounder = attacking_team.get_player(inbounder_id)
+    order = attacking_team.on_court
+    teammates = [
+        p for p in attacking_team.get_on_court_players() if p.player_id != inbounder_id
+    ]
+
+    def key(player: LivePlayer) -> tuple[float, float, int]:
+        return (
+            inbounder.court_pos.distance_to(player.court_pos),
+            player.attributes.usage_rate,
+            order.index(player.player_id),
+        )
+
+    return min(teammates, key=key)
 
 
 def estimate_pass_turnover_probability(
@@ -241,8 +292,10 @@ def resolve_move_outcome(
             return "STRIPPED", stealer
         return "HOLDS_BALL", None
 
-    # Um movimento ativo também pode terminar em perda de bola.
-    p_strip = estimate_move_strip_probability(handler, defending_team)
+    p_strip = min(
+        0.22,
+        max(0.02, handler.attributes.turnover_rate * 0.35 + local_steal * 1.5),
+    )
     if rng.random() < p_strip:
         stealer = rng.choices(
             [d for d, _ in nearby],
@@ -271,14 +324,25 @@ def shot_make_probability(
     shooter: LivePlayer,
     is_three: bool,
     game_state: GameState,
+    dist_ft: float | None = None,
 ) -> float:
-    """Calculate shot probability from attributes, fatigue, and clutch state."""
+    """Calculate shot probability from attributes, distance, fatigue, and clutch."""
     base_pct = (
         shooter.attributes.three_pt_pct if is_three else shooter.attributes.two_pt_pct
     )
+
+    if dist_ft is not None:
+        if not is_three and dist_ft <= 10.0:
+            base_pct = min(0.78, base_pct + 0.04)
+
+        if dist_ft > 30.0:
+            heave_factor = max(0.12, 1.0 - (dist_ft - 30.0) / 22.0)
+            base_pct = max(0.04, base_pct * heave_factor)
+
     if shooter.current_stamina < 0.40:
         stamina_penalty = (0.40 - shooter.current_stamina) * 0.25
-        base_pct = max(0.15, base_pct - stamina_penalty)
+        floor = 0.03 if (dist_ft is not None and dist_ft > 30.0) else 0.15
+        base_pct = max(floor, base_pct - stamina_penalty)
 
     score_diff = abs(game_state.home_team.score - game_state.away_team.score)
     if game_state.clock.quarter >= 4 and score_diff <= 5:
@@ -295,11 +359,11 @@ def expected_shot_points(
 ) -> float:
     """Estimate expected points for a shot from the given or current position."""
     shot_position = position or shooter.court_pos
-    is_three = is_three_pointer(
-        shot_position, game_state.is_attacking_team_home()
-    )
+    is_team_a = game_state.is_attacking_team_home()
+    is_three = is_three_pointer(shot_position, is_team_a)
+    dist_ft = distance_to_hoop_ft(shot_position, is_team_a)
     points = 3 if is_three else 2
-    return points * shot_make_probability(shooter, is_three, game_state)
+    return points * shot_make_probability(shooter, is_three, game_state, dist_ft)
 
 
 def resolve_shot(
@@ -316,7 +380,7 @@ def resolve_shot(
     points = 3 if is_three else 2
     dist_ft = distance_to_hoop_ft(shooter.court_pos, is_team_a)
 
-    make_probability = shot_make_probability(shooter, is_three, game_state)
+    make_probability = shot_make_probability(shooter, is_three, game_state, dist_ft)
     is_made = rng.random() < make_probability
     return is_made, is_three, (points if is_made else 0)
 

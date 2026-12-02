@@ -4,6 +4,7 @@ import { Button } from '../../components/Button';
 import { CommentaryAudioPlayer } from '../../services/commentaryAudioPlayer';
 import { CommentaryVoiceController } from '../../services/commentaryVoiceController';
 import { simulationService } from '../../services/simulationService';
+import { interleaveFallbackFrames } from './commentaryFrameSampling.ts';
 import { useBracketStore } from '../../stores/bracketStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useTranslation } from '../../lib/i18n/i18n';
@@ -24,11 +25,7 @@ import { VictoryOverlay } from './components/VictoryOverlay/VictoryOverlay';
 import { TrophyShowcase } from '../../components/TrophyShowcase';
 import { deriveMatchStats, deriveMatchTrophies } from '../MatchStats/stats';
 import { generateCommentaryBatch, type CommentaryFrameResult } from '../../services/commentaryService';
-import {
-  buildMatchCommentarySnapshots,
-  canEmitFallback,
-  pickFallback,
-} from './commentarySnapshot';
+import { buildMatchCommentarySnapshots, canEmitFallback, pickFallback } from './commentarySnapshot';
 import styles from './MatchBroadcast.module.css';
 
 const DEFAULT_ITERATIONS_LIMIT = 1000;
@@ -51,7 +48,7 @@ export default function MatchBroadcast() {
   const legendsSides = useBracketStore((state) =>
     sessionHash ? (state.legendsSidesBySessionHash[sessionHash]?.[matchId] ?? NO_LEGENDS_SIDES) : NO_LEGENDS_SIDES,
   );
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const requestController = useRef<AbortController | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const [simulation, setSimulation] = useState<SimulationResponse | null>(null);
@@ -63,6 +60,17 @@ export default function MatchBroadcast() {
   const [error, setError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [isPreparingCommentary, setIsPreparingCommentary] = useState(false);
+  const [commentaryByFrame, setCommentaryByFrame] = useState<Map<number, string>>(new Map());
+  const [isCommentaryMuted, setIsCommentaryMuted] = useState(getCommentaryMutedPreference);
+  const commentaryAudioPlayerRef = useRef<CommentaryAudioPlayer | null>(null);
+  const commentaryVoiceControllerRef = useRef<CommentaryVoiceController | null>(null);
+  const initialCommentaryMutedRef = useRef(isCommentaryMuted);
+  const lastCommentaryFrameRef = useRef<number | null>(null);
+  const lastCommentaryAtRef = useRef(Date.now());
+  const lastFallbackAtRef = useRef(0);
+  const usedFallbackLinesRef = useRef<Set<string>>(new Set());
+  const simulationMatchIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const syncFullMode = () => setIsFullMode(document.fullscreenElement === pageRef.current);
@@ -105,6 +113,50 @@ export default function MatchBroadcast() {
     commentaryAudioPlayerRef.current?.setMuted(muted);
   }, []);
 
+  const prepareCommentary = useCallback(
+    async (data: SimulationResponse, signal: AbortSignal): Promise<Map<number, string> | null> => {
+      const commentarySnapshots = buildMatchCommentarySnapshots(data);
+      setIsPreparingCommentary(commentarySnapshots.length > 0);
+      let generatedCommentary: CommentaryFrameResult[] = [];
+      try {
+        generatedCommentary = await generateCommentaryBatch(commentarySnapshots, signal, locale);
+      } catch {
+        if (signal.aborted) return null;
+      }
+      if (signal.aborted) return null;
+
+      const commentary = new Map<number, string>();
+      const resultByFrame = new Map(generatedCommentary.map((result) => [result.f, result.c]));
+      for (const snapshot of commentarySnapshots) {
+        const generated = resultByFrame.get(snapshot.f)?.trim();
+        if (generated) {
+          commentary.set(snapshot.f, generated);
+        }
+      }
+
+      const totalFrames = Math.max(1, data.frames.length - 1);
+      const framesByIteration = new Map(data.frames.map((frame) => [frame.iteration, frame]));
+      const fallbackFrames = interleaveFallbackFrames(
+        commentarySnapshots.map((snapshot) => snapshot.f),
+        totalFrames,
+      );
+      for (const frame of fallbackFrames) {
+        if (commentary.has(frame)) continue;
+        const simulationFrame = framesByIteration.get(frame);
+        if (!simulationFrame) continue;
+        const pointDiff = Math.abs(simulationFrame.score.home - simulationFrame.score.away);
+        const fallback = pickFallback(frame, totalFrames, pointDiff, locale, Math.random, usedFallbackLinesRef.current);
+        if (fallback) {
+          commentary.set(frame, fallback);
+          usedFallbackLinesRef.current.add(fallback);
+        }
+      }
+
+      return commentary;
+    },
+    [locale],
+  );
+
   const loadSimulation = useCallback(async () => {
     lastCommentaryFrameRef.current = null;
     lastCommentaryAtRef.current = Date.now();
@@ -116,11 +168,19 @@ export default function MatchBroadcast() {
     requestController.current = null;
 
     if (!sessionHash || !userId) {
+      setIsPending(false);
       return;
     }
 
     const controller = new AbortController();
     requestController.current = controller;
+    setIsPending(true);
+    setSimulation(null);
+    setInitialFrameIndex(0);
+    setIsPreparingCommentary(false);
+    setError(null);
+    setCommentaryByFrame(new Map());
+
     try {
       const stored = await simulationService.getSimulation({
         matchId,
@@ -135,12 +195,18 @@ export default function MatchBroadcast() {
         setLoadedRequestKey(requestKey);
         return;
       }
+      const commentary = await prepareCommentary(stored, controller.signal);
+      if (!commentary || controller.signal.aborted) return;
+
       const progress = getMatchPlaybackProgress({ sessionHash, userId, matchId });
       const savedIterationIndex = progress
         ? stored.frames.findIndex((frame) => frame.iteration === progress.iteration)
         : -1;
       const restoredFrameIndex = savedIterationIndex >= 0 ? savedIterationIndex : (progress?.frameIndex ?? 0);
+      setCommentaryByFrame(commentary);
+      lastCommentaryAtRef.current = Date.now();
       setInitialFrameIndex(Math.min(Math.max(0, restoredFrameIndex), stored.frames.length - 1));
+      simulationMatchIdRef.current = matchId;
       setSimulation(stored);
       setNeedsSetup(false);
       setLoadedRequestKey(requestKey);
@@ -155,7 +221,7 @@ export default function MatchBroadcast() {
         setIsPending(false);
       }
     }
-  }, [matchId, requestKey, sessionHash, userId]);
+  }, [matchId, prepareCommentary, requestKey, sessionHash, userId]);
 
   useEffect(() => {
     void loadSimulation();
@@ -174,12 +240,20 @@ export default function MatchBroadcast() {
   const startSimulation = useCallback(async () => {
     if (!sessionHash || !userId) return;
 
+    lastCommentaryFrameRef.current = null;
+    lastCommentaryAtRef.current = Date.now();
+    lastFallbackAtRef.current = 0;
+    usedFallbackLinesRef.current.clear();
+    simulationMatchIdRef.current = null;
+    commentaryVoiceControllerRef.current?.cancelPending();
     requestController.current?.abort();
     const controller = new AbortController();
     requestController.current = controller;
     setIsPending(true);
+    setIsPreparingCommentary(false);
     setError(null);
     setNeedsSetup(false);
+    setCommentaryByFrame(new Map());
 
     try {
       const data = await simulationService.runSimulation({
@@ -190,7 +264,13 @@ export default function MatchBroadcast() {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
+      const commentary = await prepareCommentary(data, controller.signal);
+      if (!commentary || controller.signal.aborted) return;
+
+      setCommentaryByFrame(commentary);
+      lastCommentaryAtRef.current = Date.now();
       setInitialFrameIndex(0);
+      simulationMatchIdRef.current = matchId;
       setSimulation(data);
       setNeedsSetup(false);
       setLoadedRequestKey(requestKey);
@@ -200,9 +280,12 @@ export default function MatchBroadcast() {
       setError(cause instanceof Error ? cause.message : 'Simulation request failed');
       setLoadedRequestKey(requestKey);
     } finally {
-      if (!controller.signal.aborted) setIsPending(false);
+      if (!controller.signal.aborted) {
+        setIsPreparingCommentary(false);
+        setIsPending(false);
+      }
     }
-  }, [legendsSides, matchId, requestKey, sessionHash, userId]);
+  }, [legendsSides, matchId, prepareCommentary, requestKey, sessionHash, userId]);
 
   const isLoading = isPending || loadedRequestKey !== requestKey;
   const courtFrames = useMemo(() => {
@@ -289,24 +372,10 @@ export default function MatchBroadcast() {
       const score = currentSimulationFrame.score;
       const pointDiff = Math.abs(score.home - score.away);
       if (commentaryByFrame.has(frame)) return;
-      const fallback = pickFallback(
-        frame,
-        totalFrames,
-        pointDiff,
-        locale,
-        Math.random,
-        usedFallbackLinesRef.current,
-      );
+      const fallback = pickFallback(frame, totalFrames, pointDiff, locale, Math.random, usedFallbackLinesRef.current);
       if (
         !fallback ||
-        !canEmitFallback(
-          lastCommentaryAtRef.current,
-          lastFallbackAtRef.current,
-          now,
-          frame,
-          totalFrames,
-          pointDiff,
-        )
+        !canEmitFallback(lastCommentaryAtRef.current, lastFallbackAtRef.current, now, frame, totalFrames, pointDiff)
       ) {
         return;
       }
@@ -620,14 +689,14 @@ export default function MatchBroadcast() {
             <Scoreboard
               homeTeam={simulation.teams.home}
               awayTeam={simulation.teams.away}
-              homeScore={currentSimulationFrame.score.home}
-              awayScore={currentSimulationFrame.score.away}
+              homeScore={displayedScore?.home ?? 0}
+              awayScore={displayedScore?.away ?? 0}
               possessionTeamId={currentSimulationFrame.possessionTeamId}
               frameNumber={playback.frameIndex + 1}
-              totalFrames={simulation.frames.length}
               speed={playback.speed}
               setSpeed={playback.setSpeed}
               isComplete={playback.isComplete}
+              isPaused={playback.isPaused}
               isFullMode={isFullMode}
               onToggleFullMode={toggleFullMode}
             />

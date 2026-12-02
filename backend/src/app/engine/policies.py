@@ -53,7 +53,10 @@ class HeuristicPolicy:
             return ActionDecision(
                 action_type,
                 target_player=resolve_pass_teammate(
-                    state.attacking_team, state.active_handler_id, rng
+                    state.attacking_team,
+                    state.active_handler_id,
+                    rng,
+                    attacking_team_is_a=state.is_attacking_team_home(),
                 ),
             )
         if action_type == "MOVE":
@@ -125,9 +128,7 @@ class LegendsPolicy:
                 handler, state.defending_team
             )
             move_value = (1.0 - turnover_probability) * best_value
-            candidates.append(
-                (move_value, ActionDecision("MOVE", direction=direction))
-            )
+            candidates.append((move_value, ActionDecision("MOVE", direction=direction)))
 
         best_score = max(score for score, _ in candidates)
         best_decisions = [

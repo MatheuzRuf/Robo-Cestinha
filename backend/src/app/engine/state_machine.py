@@ -7,8 +7,10 @@ import random
 from app.engine.entities import GameState
 from app.engine.grid import get_target_rim
 from app.engine.heuristics import (
+    resolve_inbound_receiver,
     resolve_move_outcome,
     resolve_pass_outcome,
+    resolve_rebound,
     resolve_shot,
 )
 from app.engine.movement import reposition_players
