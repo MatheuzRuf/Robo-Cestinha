@@ -61,6 +61,8 @@ class MatchSimulationResult:
     frames: list[dict[str, Any]] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
     engine_version: str = ""
+    legends_sides: list[str] = field(default_factory=list)
+    policy_version: str = "heuristic-v1"
 
 
 @dataclass

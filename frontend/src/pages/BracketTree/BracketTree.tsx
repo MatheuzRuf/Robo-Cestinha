@@ -9,6 +9,7 @@ import styles from './BracketTree.module.css';
 
 const roundTitleKeys = ['quarterfinals', 'semifinals', 'final'] as const;
 const matchLabels = ['QF', 'SF', 'F'] as const;
+const NO_LEGENDS_SIDES: ('home' | 'away')[] = [];
 
 export default function BracketTree() {
   const { t } = useTranslation();
@@ -22,6 +23,8 @@ export default function BracketTree() {
   const loadBracket = useBracketStore((state) => state.loadBracket);
   const generateBracket = useBracketStore((state) => state.generateBracket);
   const resetBracket = useBracketStore((state) => state.reset);
+  const legendsSidesBySessionHash = useBracketStore((state) => state.legendsSidesBySessionHash);
+  const toggleLegendsSide = useBracketStore((state) => state.toggleLegendsSide);
 
   useEffect(() => {
     if (!activeSession) {
@@ -58,6 +61,15 @@ export default function BracketTree() {
       homeScore: match.home_score ?? null,
       awayScore: match.away_score ?? null,
       teams: [match.home_team, match.away_team] as const,
+      legendsSides:
+        activeSession && match.match_id
+          ? (legendsSidesBySessionHash[activeSession.sessionHash]?.[match.match_id] ?? NO_LEGENDS_SIDES)
+          : NO_LEGENDS_SIDES,
+      onToggleLegends: (side: 'home' | 'away') => {
+        if (activeSession && match.match_id) {
+          toggleLegendsSide(activeSession.sessionHash, match.match_id, side);
+        }
+      },
     })),
   }));
 

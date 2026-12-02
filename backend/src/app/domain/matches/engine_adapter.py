@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from app.data_ingestion.schemas import Player as EnginePlayer
 from app.data_ingestion.schemas import PlayerAttributes, TeamStats
 from app.data_ingestion.schemas import Team as EngineTeam
 from app.domain.matches.types import EngineIdMap, MatchContext, MatchSimulationResult
 from app.engine.entities import LiveTeam
 from app.engine.match_runner import MatchRunner
+from app.engine.rl_policy import load_trained_legends_policy
 from app.engine.schemas import EngineSimulationResult, SimulationEvent, SimulationFrame
 
 GRID_WIDTH = 9.0
@@ -19,8 +22,15 @@ COURT_HEIGHT = 50.0
 class MatchEngineAdapter:
     """Translate between database records and engine inputs and outputs."""
 
+    def __init__(self, legends_model_path: str | None = None) -> None:
+        self._legends_model_path = legends_model_path
+
     def run(
-        self, context: MatchContext, iterations: int, seed: int
+        self,
+        context: MatchContext,
+        iterations: int,
+        seed: int,
+        legends_sides: list[Literal["home", "away"]] | None = None,
     ) -> EngineSimulationResult:
         """Build the engine teams and run a bounded simulation.
 
@@ -28,6 +38,7 @@ class MatchEngineAdapter:
             context: Match context with both teams and their players.
             iterations: Maximum number of normal-play transitions.
             seed: Random seed recorded on the reserved simulation.
+            legends_sides: Match sides controlled by the Legends policy.
 
         Returns:
             The engine result using catalog ids and grid coordinates.
@@ -39,7 +50,18 @@ class MatchEngineAdapter:
         ]
         home_live = LiveTeam.from_team_and_players(home, players)
         away_live = LiveTeam.from_team_and_players(away, players)
-        runner = MatchRunner(home_live, away_live, seed=seed)
+        legends_policy = (
+            load_trained_legends_policy(self._legends_model_path)
+            if legends_sides and self._legends_model_path is not None
+            else None
+        )
+        runner = MatchRunner(
+            home_live,
+            away_live,
+            seed=seed,
+            legends_sides=legends_sides,
+            legends_policy=legends_policy,
+        )
         return runner.run_simulation(iterations)
 
     def to_domain_result(
@@ -92,6 +114,8 @@ class MatchEngineAdapter:
             frames=frames,
             events=events,
             engine_version=engine.engine_version,
+            legends_sides=engine.legends_sides,
+            policy_version=engine.policy_version,
         )
 
     def _build_id_map(self, context: MatchContext) -> EngineIdMap:

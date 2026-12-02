@@ -11,6 +11,8 @@ export interface RoundMatch {
   playbackProgress: MatchPlaybackProgress | null;
   homeScore: number | null;
   awayScore: number | null;
+  legendsSides: readonly ('home' | 'away')[];
+  onToggleLegends: (side: 'home' | 'away') => void;
   teams: readonly [{ id: string; name: string } | null, { id: string; name: string } | null];
 }
 

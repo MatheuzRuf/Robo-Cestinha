@@ -58,6 +58,8 @@ class ServiceFactory:
 
         return MatchService(
             repository=MatchRepository(self._db),
-            engine_adapter=MatchEngineAdapter(),
+            engine_adapter=MatchEngineAdapter(
+                legends_model_path=settings.legends_model_path
+            ),
             max_iterations=settings.max_simulation_iterations,
         )

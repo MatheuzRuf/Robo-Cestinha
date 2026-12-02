@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -13,6 +13,13 @@ class SimulateMatchRequest(BaseModel):
 
     sessionHash: str = Field(min_length=1)
     iterations: int = Field(ge=1)
+    legendsSides: list[Literal["home", "away"]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_legends_sides(self) -> SimulateMatchRequest:
+        if len(set(self.legendsSides)) != len(self.legendsSides):
+            raise ValueError("legendsSides must not contain duplicates")
+        return self
 
 
 class MatchSummarySchema(BaseModel):
@@ -31,6 +38,8 @@ class SimulationSummarySchema(BaseModel):
     iterationsCompleted: int
     overtimeIterations: int
     terminationReason: str
+    legendsSides: list[Literal["home", "away"]] = Field(default_factory=list)
+    policyVersion: str = "heuristic-v1"
 
 
 class SimulationTeamSchema(BaseModel):

@@ -70,6 +70,8 @@ export interface SimulationResponse {
     iterationsCompleted: number;
     overtimeIterations: number;
     terminationReason: string;
+    legendsSides: ('home' | 'away')[];
+    policyVersion: string;
   };
   teams: {
     home: SimulationTeam;

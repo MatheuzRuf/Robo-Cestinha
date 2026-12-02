@@ -2,6 +2,7 @@ import uuid
 
 from app.domain.matches.engine_adapter import MatchEngineAdapter
 from app.domain.matches.types import MatchContext
+from app.engine.policies import LegendsPolicy
 
 
 def _attrs():
@@ -88,6 +89,46 @@ def test_adapter_runs_bounded_simulation():
     assert engine.iterations_completed >= 20
     assert len(engine.frames) == engine.iterations_completed + 1
     assert engine.home_score != engine.away_score
+
+
+def test_adapter_selects_and_reports_both_legends_policy_sides():
+    context = _make_context()
+    adapter = MatchEngineAdapter()
+    engine = adapter.run(context, iterations=20, seed=3, legends_sides=["home", "away"])
+    result = adapter.to_domain_result(engine, context, iterations=20)
+
+    assert engine.legends_sides == ["home", "away"]
+    assert engine.policy_version == "legends-ev-v1"
+    assert result.legends_sides == ["home", "away"]
+    assert result.policy_version == "legends-ev-v1"
+
+
+def test_adapter_loads_configured_rl_policy_only_for_legends_sides(monkeypatch):
+    context = _make_context()
+    policy = LegendsPolicy()
+    load_calls = []
+
+    def load_policy(path):
+        load_calls.append(path)
+        return policy
+
+    monkeypatch.setattr(
+        "app.domain.matches.engine_adapter.load_trained_legends_policy",
+        load_policy,
+    )
+    adapter = MatchEngineAdapter(legends_model_path="models/legends.zip")
+
+    baseline = adapter.run(context, iterations=10, seed=3)
+    trained = adapter.run(
+        context,
+        iterations=10,
+        seed=3,
+        legends_sides=["home"],
+    )
+
+    assert baseline.policy_version == "heuristic-v1"
+    assert trained.policy_version == "legends-ppo-v1"
+    assert load_calls == ["models/legends.zip"]
 
 
 def test_adapter_maps_engine_ids_to_database_ids():

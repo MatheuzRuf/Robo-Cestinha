@@ -12,6 +12,7 @@ class Settings:
     database_url: str
     api_cors_origins: list[str]
     max_simulation_iterations: int
+    legends_model_path: str | None
 
 
 def load_settings() -> Settings:
@@ -28,6 +29,7 @@ def load_settings() -> Settings:
                 _DEFAULT_MAX_SIMULATION_ITERATIONS,
             )
         ),
+        legends_model_path=secrets.get("LEGENDS_MODEL_PATH", "") or None,
     )
 
 

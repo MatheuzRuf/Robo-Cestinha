@@ -19,6 +19,41 @@
   overflow: hidden;
 }
 
+.setupPanel {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: var(--space-4);
+  width: min(640px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.setupPanel h1,
+.setupPanel p {
+  margin: 0;
+}
+
+.setupPanel p {
+  color: var(--color-text-muted);
+}
+
+.policyIndicator {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  text-align: end;
+}
+
+.broadcastHeader {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
 .scoreboard {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

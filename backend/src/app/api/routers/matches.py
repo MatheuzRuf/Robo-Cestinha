@@ -50,6 +50,8 @@ def _build_response(result: MatchSimulationResult) -> MatchSimulationResponse:
             iterationsCompleted=result.iterations_completed,
             overtimeIterations=result.overtime_iterations,
             terminationReason=result.termination_reason,
+            legendsSides=result.legends_sides,
+            policyVersion=result.policy_version,
         ),
         teams=TeamPairSchema(home=result.teams["home"], away=result.teams["away"]),
         players=[PlayerMetadataSchema(**player) for player in result.players],
@@ -92,6 +94,7 @@ async def simulate_match(
             session_hash=payload.sessionHash,
             match_id=match_id,
             iterations=payload.iterations,
+            legends_sides=payload.legendsSides,
         )
     except MatchOrSessionNotFoundError as error:
         raise HTTPException(

@@ -66,13 +66,7 @@ def resolve_pass_outcome(
     rng: random.Random,
 ) -> tuple[bool, LivePlayer | None]:
     """Resolve o passe e retorna sucesso ou o defensor que interceptou."""
-    avg_steal = (
-        sum(p.attributes.steal_rate for p in defending_team.get_on_court_players())
-        / 5.0
-    )
-    p_turnover = min(
-        0.35, max(0.04, passer.attributes.turnover_rate * 0.7 + avg_steal * 1.5)
-    )
+    p_turnover = estimate_pass_turnover_probability(passer, defending_team)
 
     if rng.random() < p_turnover:
         # Em uma falha, o defensor é sorteado pela taxa de roubos.
@@ -84,10 +78,31 @@ def resolve_pass_outcome(
     return True, None
 
 
+def estimate_pass_turnover_probability(
+    passer: LivePlayer, defending_team: LiveTeam
+) -> float:
+    """Estimate the pass turnover probability used by the resolver."""
+    avg_steal = (
+        sum(p.attributes.steal_rate for p in defending_team.get_on_court_players())
+        / 5.0
+    )
+    p_turnover = min(
+        0.35, max(0.04, passer.attributes.turnover_rate * 0.7 + avg_steal * 1.5)
+    )
+
+    return p_turnover
+
+
 def decide_move_direction(
     state: GameState, handler: LivePlayer, rng: random.Random
 ) -> Direction:
     """Choose a dribble step that reduces distance to the attacking rim."""
+    options = legal_move_directions(state, handler)
+    return rng.choice(options) if options else Direction.IDLE
+
+
+def legal_move_directions(state: GameState, handler: LivePlayer) -> list[Direction]:
+    """Return legal steps that reduce the handler's distance to the target rim."""
     rim = get_target_rim(state.is_attacking_team_home())
     distance = handler.court_pos.distance_to(rim)
     occupied = {
@@ -107,7 +122,7 @@ def decide_move_direction(
         ).distance_to(rim)
         < distance
     ]
-    return rng.choice(options) if options else Direction.IDLE
+    return options
 
 
 def resolve_move_outcome(
@@ -136,11 +151,7 @@ def resolve_move_outcome(
             return "HOLDS_BALL", None
 
     # Um movimento ativo também pode terminar em perda de bola.
-    avg_steal = (
-        sum(p.attributes.steal_rate for p in defending_team.get_on_court_players())
-        / 5.0
-    )
-    p_strip = min(0.25, max(0.03, handler.attributes.turnover_rate * 0.5 + avg_steal))
+    p_strip = estimate_move_strip_probability(handler, defending_team)
     if rng.random() < p_strip:
         defenders = defending_team.get_on_court_players()
         weights = [max(0.01, d.attributes.steal_rate) for d in defenders]
@@ -148,6 +159,52 @@ def resolve_move_outcome(
         return "STRIPPED", stealer
 
     return "SUCCESS", None
+
+
+def estimate_move_strip_probability(
+    handler: LivePlayer, defending_team: LiveTeam
+) -> float:
+    """Estimate the active-move strip probability used by the resolver."""
+    avg_steal = (
+        sum(p.attributes.steal_rate for p in defending_team.get_on_court_players())
+        / 5.0
+    )
+    return min(0.25, max(0.03, handler.attributes.turnover_rate * 0.5 + avg_steal))
+
+
+def shot_make_probability(
+    shooter: LivePlayer,
+    is_three: bool,
+    game_state: GameState,
+) -> float:
+    """Calculate shot probability from attributes, fatigue, and clutch state."""
+    base_pct = (
+        shooter.attributes.three_pt_pct if is_three else shooter.attributes.two_pt_pct
+    )
+    if shooter.current_stamina < 0.40:
+        stamina_penalty = (0.40 - shooter.current_stamina) * 0.25
+        base_pct = max(0.15, base_pct - stamina_penalty)
+
+    score_diff = abs(game_state.home_team.score - game_state.away_team.score)
+    if game_state.clock.quarter >= 4 and score_diff <= 5:
+        clutch_bonus = (shooter.attributes.clutch_factor - 0.5) * 0.12
+        base_pct = min(0.95, max(0.10, base_pct + clutch_bonus))
+
+    return base_pct
+
+
+def expected_shot_points(
+    shooter: LivePlayer,
+    game_state: GameState,
+    position: CourtPosition | None = None,
+) -> float:
+    """Estimate expected points for a shot from the given or current position."""
+    shot_position = position or shooter.court_pos
+    is_three = is_three_pointer(
+        shot_position, game_state.is_attacking_team_home()
+    )
+    points = 3 if is_three else 2
+    return points * shot_make_probability(shooter, is_three, game_state)
 
 
 def resolve_shot(
@@ -163,23 +220,8 @@ def resolve_shot(
     is_three = is_three_pointer(shooter.court_pos, is_team_a)
     points = 3 if is_three else 2
 
-    # A distância define se usamos o aproveitamento de dois ou três pontos.
-    base_pct = (
-        shooter.attributes.three_pt_pct if is_three else shooter.attributes.two_pt_pct
-    )
-
-    # A fadiga abaixo de 0,4 reduz gradualmente a chance de conversão.
-    if shooter.current_stamina < 0.40:
-        stamina_penalty = (0.40 - shooter.current_stamina) * 0.25
-        base_pct = max(0.15, base_pct - stamina_penalty)
-
-    # Em momentos decisivos, o atributo de clutch ajusta a probabilidade.
-    score_diff = abs(game_state.home_team.score - game_state.away_team.score)
-    if game_state.clock.quarter >= 4 and score_diff <= 5:
-        clutch_bonus = (shooter.attributes.clutch_factor - 0.5) * 0.12
-        base_pct = min(0.95, max(0.10, base_pct + clutch_bonus))
-
-    is_made = rng.random() < base_pct
+    make_probability = shot_make_probability(shooter, is_three, game_state)
+    is_made = rng.random() < make_probability
     return is_made, is_three, (points if is_made else 0)
 
 

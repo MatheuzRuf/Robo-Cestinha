@@ -106,13 +106,41 @@ log_a = runner_a.run_match()
 # Com os mesmos dados e seed, a sequência de sorteios é repetível.
 ```
 
+## `policies.py`: seleção de ações
+
+`HeuristicPolicy` preserva a escolha padrão e `LegendsPolicy` seleciona a ação
+ofensiva por valor esperado, considerando aproveitamento individual, posição,
+relógio e risco estimado de turnover. A política Legends pode ser configurada
+para nenhum, um ou ambos os lados da partida; os lados não selecionados usam
+as heurísticas.
+
+Esta primeira versão não é um modelo treinado e não altera as regras de
+resolução, atributos, defesa ou movimentação sem a bola. A versão da política e
+os lados escolhidos são registrados com a simulação. A seleção de ação continua
+reprodutível com a mesma seed e versão.
+
+Para comparar uma política em várias seeds usando os dados processados:
+
+```bash
+PYTHONPATH=backend/src uv run python backend/scripts/benchmark_legends.py \
+  --home-team lal --away-team bos --runs 30 --iterations 400
+```
+
+Esse benchmark compara pontos e vitórias do mandante; resultados dependem do
+pareamento e do modelo simplificado e não substituem validação contra dados
+reais.
+
+O treinamento PPO opcional e sua recompensa por saldo real de pontos estão
+documentados em [reinforcement-learning.md](./reinforcement-learning.md).
+
 ## `state_machine.py`: uma posse
 
 `StateMachine.resolve_possession()` executa este ciclo:
 
 1. garante que exista um condutor;
 2. escolhe uma ação;
-3. resolve a ação usando uma heurística;
+3. seleciona a política do time atacante e resolve o resultado pelas regras do
+   engine;
 4. registra o resultado em `ActionLog`;
 5. consome o tempo da ação;
 6. encerra a posse em cesta, erro, violação ou fim do quarto.
@@ -188,6 +216,9 @@ PYTHONPATH=src python -m app.engine.visual_demo
   empate.
 - O arremesso errado troca a posse diretamente; a função de rebote existe,
   mas ainda não está conectada à máquina de estados.
+- A política Legends atual escolhe ações ofensivas, mas não controla defesa nem
+  movimentação sem a bola; sua qualidade também é limitada pela fidelidade das
+  regras já existentes.
 - Faltas, box scores detalhados e assistências ainda não são atualizados em
   todas as ações.
 - O engine não acessa API, sessão de usuário ou banco de dados.

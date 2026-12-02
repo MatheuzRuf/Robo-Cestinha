@@ -1,13 +1,12 @@
 import uuid
 
 import pytest
-from pydantic import ValidationError
-
 from app.api.schemas.match_simulation import (
     MatchSimulationResponse,
     PlayerPositionSchema,
     SimulateMatchRequest,
 )
+from pydantic import ValidationError
 
 
 def _players(player_ids):
@@ -100,6 +99,25 @@ def test_request_rejects_zero_iterations():
 def test_request_accepts_positive_iterations():
     request = SimulateMatchRequest(sessionHash="RC-X", iterations=1)
     assert request.iterations == 1
+
+
+def test_request_accepts_both_legends_sides():
+    request = SimulateMatchRequest(
+        sessionHash="RC-X", iterations=1, legendsSides=["home", "away"]
+    )
+    assert request.legendsSides == ["home", "away"]
+
+
+def test_request_rejects_invalid_legends_side():
+    with pytest.raises(ValidationError):
+        SimulateMatchRequest(sessionHash="RC-X", iterations=1, legendsSides=["both"])
+
+
+def test_request_rejects_duplicate_legends_sides():
+    with pytest.raises(ValidationError):
+        SimulateMatchRequest(
+            sessionHash="RC-X", iterations=1, legendsSides=["home", "home"]
+        )
 
 
 def test_response_accepts_valid_payload():

@@ -1,0 +1,31 @@
+{
+  "policy_version": "legends-ppo-v1",
+  "reward": "controlled_team_score_delta_per_agent_decision",
+  "controlled_side": "home",
+  "home_team": "lal",
+  "away_team": "bos",
+  "training_timesteps": 200000,
+  "training_seed": 0,
+  "evaluation_seed_start": 100000,
+  "evaluation_runs": 30,
+  "evaluation_iterations": 400,
+  "actions": {
+    "0": "shoot",
+    "1-4": "pass_to_teammate_in_on_court_order",
+    "5-12": "move_n_ne_e_se_s_sw_w_nw"
+  },
+  "evaluation": {
+    "heuristic": {
+      "mean_score_difference": 1.2,
+      "win_rate": 0.5
+    },
+    "legends_ev": {
+      "mean_score_difference": 18.966666666666665,
+      "win_rate": 0.8666666666666667
+    },
+    "legends_ppo": {
+      "mean_score_difference": 23.066666666666666,
+      "win_rate": 0.8666666666666667
+    }
+  }
+}

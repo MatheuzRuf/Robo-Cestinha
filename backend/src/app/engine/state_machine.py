@@ -7,14 +7,17 @@ import random
 from app.engine.entities import GameState
 from app.engine.grid import get_target_rim
 from app.engine.heuristics import (
-    decide_handler_action,
-    decide_move_direction,
     resolve_move_outcome,
     resolve_pass_outcome,
-    resolve_pass_teammate,
     resolve_shot,
 )
 from app.engine.movement import reposition_players
+from app.engine.policies import (
+    ActionDecision,
+    ActionPolicy,
+    HeuristicPolicy,
+    LegendsPolicy,
+)
 from app.engine.schemas import (
     ActionLog,
     BallTrajectory,
@@ -26,9 +29,30 @@ from app.engine.schemas import (
 class StateMachine:
     """Converte decisões heurísticas em ações e mudanças de estado."""
 
-    def __init__(self, rng: random.Random):
+    def __init__(
+        self,
+        rng: random.Random,
+        legends_team_ids: set[str] | None = None,
+        legends_policy: ActionPolicy | None = None,
+    ):
         """Cria a máquina usando o gerador aleatório compartilhado."""
         self.rng = rng
+        self.legends_team_ids = legends_team_ids or set()
+        self.heuristic_policy = HeuristicPolicy()
+        self.legends_policy = legends_policy or LegendsPolicy()
+
+    def _decide_action(
+        self, state: GameState, override: ActionDecision | None = None
+    ) -> ActionDecision:
+        """Select the configured policy for the current attacking team."""
+        if override is not None:
+            return override
+        policy: ActionPolicy = (
+            self.legends_policy
+            if state.attacking_team.team_id in self.legends_team_ids
+            else self.heuristic_policy
+        )
+        return policy.decide(state, self.rng)
 
     def resolve_possession(self, state: GameState) -> PossessionLog:
         """Executa uma posse até cesta, perda, violação ou fim do quarto."""
@@ -45,13 +69,14 @@ class StateMachine:
         # Ações curtas consomem o relógio até produzirem um resultado final.
         while outcome == "continue":
             handler = state.attacking_team.get_player(state.active_handler_id)
-            action_type = decide_handler_action(state, self.rng)
+            decision = self._decide_action(state)
+            action_type = decision.action_type
             action_log = ActionLog(type=action_type, player=handler.player_id)
 
             if action_type == "PASS":
-                receiver = resolve_pass_teammate(
-                    state.attacking_team, handler.player_id, self.rng
-                )
+                receiver = decision.target_player
+                if receiver is None:
+                    raise RuntimeError("PASS decision must include a receiver")
                 success, stealer = resolve_pass_outcome(
                     handler, receiver, state.defending_team, self.rng
                 )
@@ -71,7 +96,9 @@ class StateMachine:
                     state.flip_possession(new_handler_id=stealer.player_id)
 
             elif action_type == "MOVE":
-                direction = decide_move_direction(state, handler, self.rng)
+                direction = decision.direction
+                if direction is None:
+                    raise RuntimeError("MOVE decision must include a direction")
                 outcome_type, intercepter = resolve_move_outcome(
                     handler, state.defending_team, direction, self.rng
                 )
@@ -136,7 +163,9 @@ class StateMachine:
             duration_s=sum(a.duration_s for a in actions),
         )
 
-    def resolve_next_transition(self, state: GameState) -> TransitionResult:
+    def resolve_next_transition(
+        self, state: GameState, decision: ActionDecision | None = None
+    ) -> TransitionResult:
         """Resolve exactly one atomic action and return its observable result.
 
         Unlike :meth:`resolve_possession`, this runs a single PASS, MOVE, or
@@ -145,6 +174,7 @@ class StateMachine:
 
         Args:
             state: Shared game state to resolve and mutate.
+            decision: Optional external action for training or policy evaluation.
 
         Returns:
             The resolved transition, including the effect on the score and
@@ -156,7 +186,8 @@ class StateMachine:
 
         handler = state.attacking_team.get_player(state.active_handler_id)
         acting_team_id = state.possession_team_id
-        action_type = decide_handler_action(state, self.rng)
+        selected_decision = self._decide_action(state, decision)
+        action_type = selected_decision.action_type
         outcome = "continue"
         points = 0
         shot_value = None
@@ -167,9 +198,9 @@ class StateMachine:
         possession_intact = True
 
         if action_type == "PASS":
-            receiver = resolve_pass_teammate(
-                state.attacking_team, handler.player_id, self.rng
-            )
+            receiver = selected_decision.target_player
+            if receiver is None:
+                raise RuntimeError("PASS decision must include a receiver")
             success, stealer = resolve_pass_outcome(
                 handler, receiver, state.defending_team, self.rng
             )
@@ -191,7 +222,9 @@ class StateMachine:
                 outcome = "turnover"
                 possession_intact = False
         elif action_type == "MOVE":
-            direction = decide_move_direction(state, handler, self.rng)
+            direction = selected_decision.direction
+            if direction is None:
+                raise RuntimeError("MOVE decision must include a direction")
             outcome_type, intercepter = resolve_move_outcome(
                 handler, state.defending_team, direction, self.rng
             )

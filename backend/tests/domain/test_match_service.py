@@ -1,7 +1,7 @@
 import uuid
+from types import SimpleNamespace
 
 import pytest
-
 from app.domain.matches.errors import (
     InvalidIterationsError,
     MatchNotReadyError,
@@ -23,6 +23,7 @@ class FakeRepository:
         self.completed = []
         self.failed = []
         self.complete_error = None
+        self.stored_view = None
         self.context = MatchContext(
             match_id=uuid.uuid4(),
             session_id=uuid.uuid4(),
@@ -39,7 +40,8 @@ class FakeRepository:
             raise self.context_error
         return self.context
 
-    async def reserve_simulation(self, match_id, iterations):
+    async def reserve_simulation(self, match_id, iterations, legends_sides=None):
+        self.legends_sides = legends_sides
         return self.reserved
 
     async def complete_simulation(self, simulation_id, result):
@@ -50,11 +52,15 @@ class FakeRepository:
     async def fail_simulation(self, simulation_id, error_code):
         self.failed.append((simulation_id, error_code))
 
+    async def get_simulation_view(self, session_hash, match_id):
+        return self.stored_view
+
 
 class FakeAdapter:
     def __init__(self, run_error=None):
         self.run_error = run_error
         self.run_calls = 0
+        self.legends_sides = None
         self.engine = EngineSimulationResult(
             iterations_completed=30,
             overtime_iterations=0,
@@ -64,11 +70,19 @@ class FakeAdapter:
             termination_reason="iteration_limit",
         )
 
-    def run(self, context, iterations, seed):
+    def run(self, context, iterations, seed, legends_sides=None):
         self.run_calls += 1
+        self.legends_sides = legends_sides
         if self.run_error is not None:
             raise self.run_error
-        return self.engine
+        return self.engine.model_copy(
+            update={
+                "legends_sides": legends_sides or [],
+                "policy_version": "legends-ev-v1"
+                if legends_sides
+                else "heuristic-v1",
+            }
+        )
 
     def to_domain_result(self, engine, context, iterations):
         return MatchSimulationResult(
@@ -86,6 +100,8 @@ class FakeAdapter:
             frames=[],
             events=[],
             engine_version="1.0.0",
+            legends_sides=engine.legends_sides,
+            policy_version=engine.policy_version,
         )
 
 
@@ -107,6 +123,55 @@ async def test_service_runs_and_completes_a_simulation():
     assert adapter.run_calls == 1
     assert repo.completed == [(repo.reserved.id, result)]
     assert repo.failed == []
+
+
+@pytest.mark.asyncio
+async def test_service_passes_both_legends_sides_to_storage_and_engine():
+    service, repo, adapter = _service()
+    result = await service.simulate_match(
+        "RC-X", uuid.uuid4(), iterations=30, legends_sides=["home", "away"]
+    )
+    assert repo.legends_sides == ["home", "away"]
+    assert adapter.legends_sides == ["home", "away"]
+    assert result.legends_sides == ["home", "away"]
+
+
+@pytest.mark.asyncio
+async def test_service_returns_persisted_legends_policy_metadata():
+    service, repo, _ = _service()
+    home_id = uuid.uuid4()
+    away_id = uuid.uuid4()
+    repo.stored_view = SimpleNamespace(
+        match=SimpleNamespace(
+            id=uuid.uuid4(),
+            home_score=12,
+            away_score=8,
+            winner_team_id=home_id,
+        ),
+        home_team=SimpleNamespace(
+            id=home_id, name="Home", abbreviation="HM", nba_team_id=None
+        ),
+        away_team=SimpleNamespace(
+            id=away_id, name="Away", abbreviation="AW", nba_team_id=None
+        ),
+        home_players=[],
+        away_players=[],
+        simulation=SimpleNamespace(
+            iterations_limit=30,
+            iterations_completed=30,
+            overtime_iterations=0,
+            termination_reason="iteration_limit",
+            legends_sides=["away"],
+            policy_version="legends-ev-v1",
+        ),
+        frames=[],
+        events=[],
+    )
+
+    result = await service.get_simulation("RC-X", uuid.uuid4())
+
+    assert result.legends_sides == ["away"]
+    assert result.policy_version == "legends-ev-v1"
 
 
 @pytest.mark.asyncio

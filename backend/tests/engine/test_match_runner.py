@@ -1,6 +1,10 @@
+import random
+from unittest.mock import Mock
+
 from app.data_ingestion.schemas import Player, PlayerAttributes, Team, TeamStats
 from app.engine.entities import LiveTeam
 from app.engine.match_runner import MatchRunner
+from app.engine.policies import LegendsPolicy
 
 
 def _attributes():
@@ -43,7 +47,7 @@ def _team(team_id, roster):
     )
 
 
-def _make_runner(seed=7):
+def _make_runner(seed=7, legends_sides=None):
     home_roster = [f"h{i}" for i in range(5)]
     away_roster = [f"a{i}" for i in range(5)]
     home = _team("home", home_roster)
@@ -53,7 +57,7 @@ def _make_runner(seed=7):
     ]
     home_team = LiveTeam.from_team_and_players(home, players)
     away_team = LiveTeam.from_team_and_players(away, players)
-    return MatchRunner(home_team, away_team, seed=seed)
+    return MatchRunner(home_team, away_team, seed=seed, legends_sides=legends_sides)
 
 
 def test_frame_count_is_initial_plus_one_per_transition():
@@ -164,3 +168,44 @@ def test_simulation_is_deterministic_for_a_seed():
     first = _make_runner(seed=11).run_simulation(40)
     second = _make_runner(seed=11).run_simulation(40)
     assert first == second
+
+
+def test_legends_sides_are_recorded_and_reproducible():
+    first = _make_runner(seed=11, legends_sides=["home", "away"])
+    second = _make_runner(seed=11, legends_sides=["home", "away"])
+
+    first_result = first.run_simulation(40)
+    second_result = second.run_simulation(40)
+
+    assert first_result.legends_sides == ["home", "away"]
+    assert first_result.policy_version == "legends-ev-v1"
+    assert first_result == second_result
+
+
+def test_legends_policy_controls_both_selected_sides():
+    runner = _make_runner(seed=11, legends_sides=["home", "away"])
+    legends_decision = object()
+    runner.fsm.legends_policy.decide = Mock(return_value=legends_decision)
+
+    assert runner.fsm._decide_action(runner.state) is legends_decision
+
+    runner.state.possession_team_id = "away"
+    assert runner.fsm._decide_action(runner.state) is legends_decision
+
+
+def test_legends_policy_passes_to_teammate_with_higher_expected_shot_value():
+    runner = _make_runner(seed=11, legends_sides=["home"])
+    runner.state.active_handler_id = "h0"
+    handler = runner.state.home_team.get_player("h0")
+    receiver = runner.state.home_team.get_player("h1")
+    handler.attributes = handler.attributes.model_copy(
+        update={"two_pt_pct": 0.3, "three_pt_pct": 0.3}
+    )
+    receiver.attributes = receiver.attributes.model_copy(
+        update={"two_pt_pct": 0.9, "three_pt_pct": 0.9}
+    )
+
+    decision = LegendsPolicy().decide(runner.state, random.Random(3))
+
+    assert decision.action_type == "PASS"
+    assert decision.target_player is receiver

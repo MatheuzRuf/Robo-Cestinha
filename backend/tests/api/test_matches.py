@@ -1,7 +1,5 @@
 import uuid
 
-from fastapi.testclient import TestClient
-
 from app.api.factories import ServiceFactory
 from app.api.main import app
 from app.domain.matches.errors import (
@@ -11,14 +9,17 @@ from app.domain.matches.errors import (
     SimulationFailedError,
 )
 from app.domain.matches.types import MatchSimulationResult
+from fastapi.testclient import TestClient
 
 
 class FakeService:
     def __init__(self, outcome=None, error=None):
         self.outcome = outcome or _result()
         self.error = error
+        self.legends_sides = None
 
-    async def simulate_match(self, session_hash, match_id, iterations):
+    async def simulate_match(self, session_hash, match_id, iterations, legends_sides=None):
+        self.legends_sides = legends_sides
         if self.error is not None:
             raise self.error
         return self.outcome
@@ -100,8 +101,10 @@ def _result():
     )
 
 
-def _client(error=None):
-    app.dependency_overrides[ServiceFactory] = lambda: FakeFactory(error=error)
+def _client(error=None, service=None):
+    app.dependency_overrides[ServiceFactory] = lambda: FakeFactory(
+        service=service, error=error
+    )
     return TestClient(app)
 
 
@@ -120,8 +123,26 @@ def test_simulation_returns_created_with_response_shape():
     body = response.json()
     assert body["match"]["status"] == "finished"
     assert body["simulation"]["status"] == "completed"
+    assert body["simulation"]["legendsSides"] == []
+    assert body["simulation"]["policyVersion"] == "heuristic-v1"
     assert len(body["players"]) == 10
     assert body["summary"]["winnerTeamId"]
+    _teardown()
+
+
+def test_simulation_passes_both_legends_sides_to_service():
+    service = FakeService()
+    service.outcome.legends_sides = ["home", "away"]
+    service.outcome.policy_version = "legends-ev-v1"
+    client = _client(service=service)
+    response = client.post(
+        f"/matches/{uuid.uuid4()}/simulation",
+        json={"sessionHash": "RC-X", "iterations": 1, "legendsSides": ["home", "away"]},
+    )
+    assert response.status_code == 201
+    assert service.legends_sides == ["home", "away"]
+    assert response.json()["simulation"]["legendsSides"] == ["home", "away"]
+    assert response.json()["simulation"]["policyVersion"] == "legends-ev-v1"
     _teardown()
 
 
