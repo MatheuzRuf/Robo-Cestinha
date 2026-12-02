@@ -1,5 +1,8 @@
+import { API_BASE_URL } from '../config/api';
+import type { Locale } from '../lib/i18n/i18n';
+
 export interface ICommentaryTtsClient {
-  synthesizeAsync(text: string, signal?: AbortSignal): Promise<Uint8Array>;
+  synthesizeAsync(text: string, locale?: Locale, signal?: AbortSignal): Promise<Uint8Array>;
 }
 
 export class CommentaryTtsException extends Error {
@@ -15,25 +18,46 @@ export class CommentaryTtsException extends Error {
 }
 
 export class CommentaryTtsClient implements ICommentaryTtsClient {
-  static readonly BASE_URL = 'https://text.pollinations.ai/openai';
-  static readonly MODEL = 'openai-audio';
-  static readonly VOICE = 'nova';
-  static readonly FORMAT = 'mp3';
-  static readonly TIMEOUT_SECONDS = 15;
-  static readonly MAX_INPUT_CHARS = 220;
+  static readonly TIMEOUT_SECONDS = 10;
+  static readonly MAX_INPUT_CHARS = 260;
   static readonly MAX_RESPONSE_BYTES = 2_000_000;
+  static readonly MAX_CACHE_ENTRIES = 120;
 
   private readonly fetchImpl: typeof fetch;
+  private readonly cache = new Map<string, Uint8Array>();
 
   constructor(fetchImpl: typeof fetch = fetch) {
     this.fetchImpl = fetchImpl;
   }
 
-  static sanitize(text: string): string {
+  static sanitize(text: string, locale: Locale = 'en-US'): string {
+    const isPt = locale.toLowerCase().startsWith('pt');
+    const approx = isPt ? 'cerca de' : 'about';
+    const minutes = isPt ? 'minutos' : 'minutes';
+    const seconds = isPt ? 'segundos' : 'seconds';
+    const points = isPt ? 'pontos' : 'points';
+    const versus = isPt ? 'contra' : 'versus';
+    const scoreJoiner = isPt ? 'a' : 'to';
+    const quarters = isPt
+      ? ['primeiro quarto', 'segundo quarto', 'terceiro quarto', 'quarto quarto']
+      : ['first quarter', 'second quarter', 'third quarter', 'fourth quarter'];
+
     let sanitized = text
       .replace(/[*#_`]/g, '')
       .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u{FE0F}]/gu, '')
       .replace(/\u{200D}|\u{20E3}/gu, '')
+      .replace(/~\s*(\d+)/g, `${approx} $1`)
+      .replace(/\bapprox\.?\s*(\d+)/gi, `${approx} $1`)
+      .replace(/~/g, '')
+      .replace(/\b(\d+)\s*mins?\.?\b/gi, `$1 ${minutes}`)
+      .replace(/\b(\d+)\s*secs?\.?\b/gi, `$1 ${seconds}`)
+      .replace(/\b(\d+)\s*pts\.?\b/gi, `$1 ${points}`)
+      .replace(/\b3\s*-?\s*pts?\b/gi, isPt ? 'bola de três' : 'three-pointer')
+      .replace(/\b2\s*-?\s*pts?\b/gi, isPt ? 'bola de dois' : 'two-pointer')
+      .replace(/\bQ([1-4])\b/g, (_, quarter: string) => quarters[Number(quarter) - 1] ?? `Q${quarter}`)
+      .replace(/\bvs\.?\b/gi, versus)
+      .replace(/\b(\d+)\s*[-–—]\s*(\d+)\b(?!\s*(?:point|pt|ponto))/gi, `$1 ${scoreJoiner} $2`)
+      .replace(/\s*[—–]\s*/g, ', ')
       .replace(/(^|\s)["']+|["']+(?=\s|$)/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -47,9 +71,17 @@ export class CommentaryTtsClient implements ICommentaryTtsClient {
     return sanitized;
   }
 
-  async synthesizeAsync(text: string, signal?: AbortSignal): Promise<Uint8Array> {
-    const sanitized = CommentaryTtsClient.sanitize(text);
+  async synthesizeAsync(text: string, locale: Locale = 'en-US', signal?: AbortSignal): Promise<Uint8Array> {
+    const sanitized = CommentaryTtsClient.sanitize(text, locale);
     if (!sanitized) return new Uint8Array();
+
+    const cacheKey = `${locale}::${sanitized}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached) {
+      this.cache.delete(cacheKey);
+      this.cache.set(cacheKey, cached);
+      return cached;
+    }
 
     const controller = new AbortController();
     let timedOut = false;
@@ -68,20 +100,10 @@ export class CommentaryTtsClient implements ICommentaryTtsClient {
     try {
       let response: Response;
       try {
-        response = await this.fetchImpl(CommentaryTtsClient.BASE_URL, {
+        response = await this.fetchImpl(`${API_BASE_URL}/commentary/tts`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: CommentaryTtsClient.MODEL,
-            messages: [
-              {
-                role: 'user',
-                content: `Read this basketball commentary line exactly as written, in an excited sports-announcer voice: "${sanitized}"`,
-              },
-            ],
-            modalities: ['text', 'audio'],
-            audio: { voice: CommentaryTtsClient.VOICE, format: CommentaryTtsClient.FORMAT },
-          }),
+          body: JSON.stringify({ text: sanitized, locale }),
           signal: controller.signal,
         });
       } catch {
@@ -92,36 +114,17 @@ export class CommentaryTtsClient implements ICommentaryTtsClient {
         throw new CommentaryTtsException(response.status, `HTTP ${response.status}`);
       }
 
-      let payload: unknown;
-      try {
-        payload = await response.json();
-      } catch {
-        throw new CommentaryTtsException(
-          timedOut ? -1 : response.status,
-          timedOut ? 'Request timed out' : 'Malformed response',
-        );
-      }
-
-      const audioData = getAudioData(payload);
-      if (!audioData) {
-        throw new CommentaryTtsException(response.status, 'Audio data missing');
-      }
-
-      let binaryAudio: string;
-      try {
-        binaryAudio = atob(audioData);
-      } catch {
-        throw new CommentaryTtsException(response.status, 'Invalid audio data');
-      }
-
-      if (binaryAudio.length === 0) {
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength === 0) {
         throw new CommentaryTtsException(response.status, 'Audio data is empty');
       }
-      if (binaryAudio.length > CommentaryTtsClient.MAX_RESPONSE_BYTES) {
+      if (buffer.byteLength > CommentaryTtsClient.MAX_RESPONSE_BYTES) {
         throw new CommentaryTtsException(response.status, 'Audio response too large');
       }
 
-      return Uint8Array.from(binaryAudio, (character) => character.charCodeAt(0));
+      const bytes = new Uint8Array(buffer);
+      this.storeCache(cacheKey, bytes);
+      return bytes;
     } catch (error) {
       if (error instanceof CommentaryTtsException) throw error;
       throw new CommentaryTtsException(-1, timedOut ? 'Request timed out' : 'Network request failed');
@@ -130,22 +133,12 @@ export class CommentaryTtsClient implements ICommentaryTtsClient {
       signal?.removeEventListener('abort', abortRequest);
     }
   }
-}
 
-function getAudioData(payload: unknown): string | null {
-  if (typeof payload !== 'object' || payload === null || !('choices' in payload)) return null;
-
-  const choices = payload.choices;
-  if (!Array.isArray(choices) || choices.length === 0) return null;
-
-  const choice = choices[0];
-  if (typeof choice !== 'object' || choice === null || !('message' in choice)) return null;
-
-  const message = choice.message;
-  if (typeof message !== 'object' || message === null || !('audio' in message)) return null;
-
-  const audio = message.audio;
-  if (typeof audio !== 'object' || audio === null || !('data' in audio)) return null;
-
-  return typeof audio.data === 'string' && audio.data.length > 0 ? audio.data : null;
+  private storeCache(key: string, audio: Uint8Array): void {
+    this.cache.set(key, audio);
+    if (this.cache.size > CommentaryTtsClient.MAX_CACHE_ENTRIES) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest !== undefined) this.cache.delete(oldest);
+    }
+  }
 }

@@ -8,6 +8,7 @@ from app.db.base import get_db
 from app.domain.bracket.repository import BracketRepository
 from app.domain.bracket.service import BracketService
 from app.domain.commentary.service import CommentaryService
+from app.domain.commentary.tts_service import CommentaryTtsService
 from app.domain.matches.engine_adapter import MatchEngineAdapter
 from app.domain.matches.repository import MatchRepository
 from app.domain.matches.service import MatchService
@@ -102,3 +103,12 @@ class ServiceFactory:
         """
 
         return CommentaryService(match_repository=MatchRepository(self._db))
+
+    def commentary_tts_service(self) -> CommentaryTtsService:
+        """Build a neural TTS synthesis service for commentary narration.
+
+        Returns:
+            A neural commentary TTS service.
+        """
+
+        return CommentaryTtsService()

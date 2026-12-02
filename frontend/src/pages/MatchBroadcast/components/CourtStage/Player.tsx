@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useId, useState, type CSSProperties } from 'react';
 import type { PlayerState } from '../../../../types/game';
 import { gameToSvg } from '../../../../config/court';
@@ -47,11 +47,18 @@ export const STAMINA_LEGEND_TIERS: { tier: StaminaTier; color: string; range: st
   { tier: 'low', color: 'var(--color-stamina-low)', range: '0–39%' },
 ];
 
+export interface PlayerMotionKeyframes {
+  x: number[];
+  y: number[];
+  times: number[];
+}
+
 export function Player({
   player,
   transitionDuration,
   motionDelay = 0,
   isKickoffReset = false,
+  motionKeyframes = null,
 }: {
   player: PlayerState;
   transitionDuration: number;
@@ -59,14 +66,25 @@ export function Player({
   motionDelay?: number;
   /** True during kickoff formation resets for a smooth ease-in-out glide. */
   isKickoffReset?: boolean;
+  /** Optional multi-point SVG keyframe path (e.g. steal reach-in lunge & recoil). */
+  motionKeyframes?: PlayerMotionKeyframes | null;
 }) {
   const { t } = useTranslation();
+  const reduceMotion = useReducedMotion();
   const { cx, cy } = gameToSvg(player.x ?? 0, player.y ?? 0);
-  const playerTransition = {
-    duration: Math.max(transitionDuration - motionDelay, 0.01),
-    ease: isKickoffReset ? ('easeInOut' as const) : ('linear' as const),
-    delay: motionDelay,
-  };
+  const activeKeyframes = reduceMotion ? null : motionKeyframes;
+  const playerAnimate = activeKeyframes ? { x: activeKeyframes.x, y: activeKeyframes.y } : { x: cx, y: cy };
+  const playerTransition = activeKeyframes
+    ? {
+        duration: Math.max(transitionDuration, 0.01),
+        ease: 'easeInOut' as const,
+        times: activeKeyframes.times,
+      }
+    : {
+        duration: Math.max(transitionDuration - motionDelay, 0.01),
+        ease: isKickoffReset ? ('easeInOut' as const) : ('linear' as const),
+        delay: motionDelay,
+      };
   const nameParts = player.name.trim().split(/\s+/);
   const shortName =
     nameParts.length > 1 ? `${nameParts[0].charAt(0)}. ${nameParts[nameParts.length - 1]}` : player.name.trim();
@@ -111,7 +129,7 @@ export function Player({
         className={styles.playerGroup}
         style={groupStyle}
         initial={{ x: cx, y: cy }}
-        animate={{ x: cx, y: cy }}
+        animate={playerAnimate}
         transition={playerTransition}
       >
         <title>

@@ -87,6 +87,8 @@ class TrajectorySchema(BaseModel):
     toPosition: dict[str, int]
     fromPlayerId: uuid.UUID | None = None
     toPlayerId: uuid.UUID | None = None
+    intendedToPosition: dict[str, int] | None = None
+    intendedToPlayerId: uuid.UUID | None = None
     fromTeamId: uuid.UUID | None = None
     toTeamId: uuid.UUID | None = None
     progress: float

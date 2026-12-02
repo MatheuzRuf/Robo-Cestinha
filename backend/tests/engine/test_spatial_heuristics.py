@@ -305,7 +305,8 @@ def test_pass_through_defender_has_high_interception_rate():
         for s in range(500)
     )
 
-    # Now move that defender 1 cell off the pass line.
+    # Now move that defender 1 full cell off the pass line (dist == 1.0 > 0.72):
+    # too far from the passing lane to intercept.
     _place(away, [(6, 4), (0, 0), (0, 6), (14, 0), (14, 6)])
     off_lane_intercepts = sum(
         not resolve_pass_outcome(passer, receiver, away, random.Random(s))[0]
@@ -313,7 +314,55 @@ def test_pass_through_defender_has_high_interception_rate():
     )
 
     assert direct_intercepts / 500.0 >= 0.45
-    assert direct_intercepts > off_lane_intercepts * 2
+    assert off_lane_intercepts == 0
+
+
+def test_pass_interception_allows_tight_diagonal_lane_defender():
+    home, away = _make_teams()
+    # Diagonal pass from (2, 3) to (7, 5); defender at (4, 4) sits ~0.186 cells off the line.
+    _place(home, [(2, 3), (7, 5), (6, 6), (6, 0), (5, 0)])
+    _place(away, [(4, 4), (0, 0), (0, 6), (14, 0), (14, 6)])
+    passer = home.players["h0"]
+    receiver = home.players["h1"]
+    intercepts = sum(
+        not resolve_pass_outcome(passer, receiver, away, random.Random(s))[0]
+        for s in range(300)
+    )
+    assert intercepts > 0
+
+
+def test_intercepted_pass_trajectory_preserves_intended_target():
+    from app.engine.policies import ActionDecision
+    from app.engine.state_machine import StateMachine
+
+    home, away = _make_teams()
+    _place(home, [(2, 3), (10, 3), (6, 6), (6, 0), (5, 5)])
+    _place(away, [(6, 3), (0, 0), (0, 6), (14, 0), (14, 6)])
+    state = _state(home, away)
+    receiver = home.players["h1"]
+    interceptor = away.players["a0"]
+
+    intercepted = None
+    for seed in range(100):
+        home_s, away_s = _make_teams()
+        _place(home_s, [(2, 3), (10, 3), (6, 6), (6, 0), (5, 5)])
+        _place(away_s, [(6, 3), (0, 0), (0, 6), (14, 0), (14, 6)])
+        st = _state(home_s, away_s)
+        fsm = StateMachine(random.Random(seed))
+        result = fsm.resolve_next_transition(
+            st, ActionDecision("PASS", target_player=home_s.players["h1"])
+        )
+        if result.outcome == "turnover":
+            intercepted = result
+            break
+
+    assert state is not None
+    assert intercepted is not None
+    assert intercepted.trajectory is not None
+    assert intercepted.trajectory.to_player_id == interceptor.player_id
+    assert intercepted.trajectory.to_position == (6, 3)
+    assert intercepted.trajectory.intended_to_player_id == receiver.player_id
+    assert intercepted.trajectory.intended_to_position == (10, 3)
 
 
 def test_defender_behind_passer_cannot_intercept_forward_pass():

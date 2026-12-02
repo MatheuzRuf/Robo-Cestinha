@@ -112,6 +112,8 @@ class BallTrajectory(BaseModel):
     to_position: Optional[Tuple[int, int]] = None
     from_player_id: Optional[str] = None
     to_player_id: Optional[str] = None
+    intended_to_position: tuple[int, int] | None = None
+    intended_to_player_id: str | None = None
 
 
 class PlayerPosition(BaseModel):

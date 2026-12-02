@@ -26,6 +26,7 @@ export interface BallTrajectory {
   type: 'pass' | 'shot' | 'inbound';
   from: BallState;
   to: BallState;
+  intendedTo?: { x: number; y: number } | null;
   fromTeam: Team;
   toTeam: Team;
   progress?: number;

@@ -17,6 +17,7 @@ dependencies = [
     "pydantic>=2.9",
     "pyarrow>=25.0.1",
     "numpy>=2.4.6",
+    "edge-tts>=7.4.2",
 ]
 
 [project.optional-dependencies]

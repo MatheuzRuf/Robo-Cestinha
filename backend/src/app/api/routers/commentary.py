@@ -2,14 +2,16 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.api.factories import ServiceFactory
 from app.api.schemas.commentary import (
     CommentaryFrameResponse,
     GenerateCommentaryBatchRequest,
     GenerateCommentaryBatchResponse,
+    SynthesizeCommentaryTtsRequest,
 )
+from app.domain.commentary.tts_service import TtsSynthesisError
 
 router = APIRouter()
 
@@ -43,4 +45,37 @@ async def generate_commentary_batch(
             CommentaryFrameResponse(f=result["f"], c=result["c"])
             for result in commentary
         ]
+    )
+
+
+@router.post("/tts")
+async def synthesize_commentary_tts(
+    payload: SynthesizeCommentaryTtsRequest,
+    factory: Annotated[ServiceFactory, Depends()],
+) -> Response:
+    """Synthesize a commentary line into neural MP3 narration audio.
+
+    Args:
+        payload: Commentary text and target locale.
+        factory: Factory for request-scoped application services.
+
+    Returns:
+        MP3 audio response streamable by the browser.
+
+    Raises:
+        HTTPException: 502 if upstream neural speech synthesis fails.
+    """
+
+    try:
+        audio = await factory.commentary_tts_service().synthesize(
+            payload.text,
+            payload.locale,
+        )
+    except TtsSynthesisError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return Response(
+        content=audio,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
     )

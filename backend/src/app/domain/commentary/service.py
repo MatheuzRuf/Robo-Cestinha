@@ -28,8 +28,10 @@ _DEFAULT_MAX_TOKENS = 900
 _SYSTEM_PROMPT = (
     "Persona: You are an excited courtside basketball broadcaster writing one "
     "live play-by-play line that will be read aloud by TTS. Sound vivid, "
-    "energetic, and natural. Use no emoji, markdown, hashtags, or chat "
-    "abbreviations. "
+    "energetic, and natural. Write pure spoken prose: use no emoji, markdown, "
+    "hashtags, symbols like ~, /, +, @, or shorthand like min, sec, pts, approx., "
+    "3pt, 2pt, vs., or Q1-Q4. Always spell out natural spoken phrases such as "
+    "'about five minutes left', 'third quarter', 'three-pointer', or '14 to 12'. "
     "Input: f/tf are current/total progress markers; ev contains the last 10 "
     "events (p is acting player, d is optional assist/victim detail); st "
     "contains cumulative stats (sc.h/sc.a are home/away scores and teams.h/teams.a "
@@ -37,7 +39,7 @@ _SYSTEM_PROMPT = (
     "important first; recent_commentary contains your last three lines. "
     "Rule 1: If fx is non-empty, the line must describe fx[0]. Use only fx[0] "
     "for its main angle. Mention a player's cumulative total only when fx[0] "
-    "supports a scoring milestone. Repeat supplied numbers exactly. "
+    "supports a scoring milestone. Repeat supplied numbers accurately. "
     "Rule 2: Never restate the newest event alone. A routine score, steal, or "
     "turnover is not the story. When fx is empty, describe a supported trend in "
     "ev or the score battle using real team names rather than just its last item. "
@@ -64,11 +66,13 @@ _SYSTEM_PROMPT = (
     "corresponding snapshot. Keep all commentary in the requested locale."
 )
 _LANGUAGE_INSTRUCTIONS: dict[CommentaryLocale, str] = {
-    "en-US": "Write every commentary line in English.",
+    "en-US": "Write every commentary line in natural spoken English ready for voice narration.",
     "pt-BR": (
-        "Escreva cada comentário em português brasileiro natural e fluente. "
-        "Traduza os fatos e reações para português, mantendo nomes próprios e "
-        "valores numéricos exatamente como foram fornecidos."
+        "Escreva cada comentário em português brasileiro natural e fluente, pronto "
+        "para narração em voz alta. Nunca use símbolos como ~ ou abreviações como "
+        "min, pts ou Q1-Q4; escreva por extenso (por exemplo, 'cerca de 5 minutos', "
+        "'terceiro quarto', 'bola de três'). Mantenha nomes próprios e números "
+        "exatamente como foram fornecidos."
     ),
 }
 _BATCH_SIZE = 10
@@ -239,7 +243,8 @@ class CommentaryService:
         for snapshot in snapshots:
             frame = snapshot["f"]
             results_by_frame[frame] = _normalize_commentary(
-                generated_by_frame.get(frame, "")
+                generated_by_frame.get(frame, ""),
+                locale,
             )
 
         return [
@@ -322,7 +327,9 @@ def _parse_json_array(content: object) -> object:
         raise
 
 
-def _normalize_commentary(content: str) -> str | None:
+def _normalize_commentary(
+    content: str, locale: CommentaryLocale = "en-US"
+) -> str | None:
     normalized = " ".join(content.split())
     if not normalized:
         return None
@@ -332,4 +339,23 @@ def _normalize_commentary(content: str) -> str | None:
         or re.search(r"\d+/\d+", normalized, flags=re.IGNORECASE)
     ):
         return None
-    return normalized
+    approx_word = "cerca de" if locale == "pt-BR" else "about"
+    min_word = "minutos" if locale == "pt-BR" else "minutes"
+    sec_word = "segundos" if locale == "pt-BR" else "seconds"
+    pts_word = "pontos" if locale == "pt-BR" else "points"
+    normalized = re.sub(r"~\s*(\d+)", rf"{approx_word} \1", normalized)
+    normalized = re.sub(
+        r"\bapprox\.?\s*(\d+)", rf"{approx_word} \1", normalized, flags=re.IGNORECASE
+    )
+    normalized = normalized.replace("~", "")
+    normalized = re.sub(
+        r"\b(\d+)\s*mins?\.?\b", rf"\1 {min_word}", normalized, flags=re.IGNORECASE
+    )
+    normalized = re.sub(
+        r"\b(\d+)\s*secs?\.?\b", rf"\1 {sec_word}", normalized, flags=re.IGNORECASE
+    )
+    normalized = re.sub(
+        r"\b(\d+)\s*pts\.?\b", rf"\1 {pts_word}", normalized, flags=re.IGNORECASE
+    )
+    normalized = " ".join(normalized.split()).strip()
+    return normalized or None

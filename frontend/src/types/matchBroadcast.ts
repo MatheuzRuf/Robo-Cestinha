@@ -47,6 +47,8 @@ export interface SimulationTrajectory {
   toPosition: { x: number; y: number };
   fromPlayerId: string | null;
   toPlayerId: string | null;
+  intendedToPosition?: { x: number; y: number } | null;
+  intendedToPlayerId?: string | null;
   fromTeamId: string;
   toTeamId: string;
   progress: number;

@@ -50,12 +50,12 @@ RIM_B = (14, 3)  # Team B defends Rim B, Team A attacks Rim B
 # On-ball steals / fouls only possible when a defender is directly adjacent
 # (orthogonally within 1 cell ≈ 6.7–8.3 ft) to the ball handler.
 ON_BALL_STEAL_MAX_DIST = 1.05
-# Passes can only be intercepted by defenders within this many grid cells of
-# the passer -> receiver segment.
-PASS_INTERCEPT_MAX_DIST = 1.25
+# Passes can only be intercepted by defenders tightly within the passing lane
+# (< 1 full grid lane, roughly 4.8-6 ft arm's reach of the passer -> receiver segment).
+PASS_INTERCEPT_MAX_DIST = 0.72
 # Defenders within this distance of the pass segment (strictly between passer
 # and receiver) directly obstruct the passing lane and trigger boosted steals.
-PASS_DIRECT_BLOCK_DIST = 0.5
+PASS_DIRECT_BLOCK_DIST = 0.45
 # Rebounds are primarily contested within this many grid cells of the rim.
 REBOUND_MAX_CELLS = 4.25
 

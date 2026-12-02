@@ -34,6 +34,8 @@
 .prestigeGlow {
   fill: color-mix(in srgb, var(--color-effect-score-3pt) 24%, transparent);
   opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
   animation: prestigeGlow 980ms ease-out var(--impact-delay, 0ms) both;
 }
 
@@ -42,6 +44,8 @@
   stroke-width: 2.5;
   stroke-linecap: round;
   opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
   animation: spark 700ms ease-out var(--impact-delay, 0ms) both;
 }
 
@@ -50,6 +54,8 @@
   stroke: var(--effect-color);
   stroke-width: 2;
   opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
   animation: scorerHalo 920ms ease-out both;
 }
 
@@ -77,6 +83,8 @@
   stroke-width: 2.5;
   stroke-linecap: round;
   opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
   animation: missFlash 400ms ease-out both;
 }
 
@@ -110,26 +118,6 @@
   animation: softPulse 820ms ease-out var(--impact-delay, 0ms) both;
 }
 
-.stealSwipeArc {
-  fill: none;
-  stroke: var(--effect-color);
-  stroke-width: 3.2;
-  stroke-linecap: round;
-  stroke-dasharray: 120;
-  stroke-dashoffset: 120;
-  opacity: 0;
-  animation: swipeArc 880ms cubic-bezier(0.22, 1, 0.36, 1) var(--impact-delay, 0ms) both;
-}
-
-.interceptBreakLine {
-  stroke: var(--effect-color);
-  stroke-width: 3;
-  stroke-dasharray: 7 5;
-  stroke-linecap: round;
-  opacity: 0;
-  animation: interceptBreak 940ms ease-out var(--impact-delay, 0ms) both;
-}
-
 .interceptCross line {
   stroke: #ffffff;
   stroke-width: 3;
@@ -139,6 +127,7 @@
 .interceptCross {
   opacity: 0;
   transform-box: fill-box;
+  transform-origin: center;
   animation: interceptCrossPop 920ms cubic-bezier(0.22, 1, 0.36, 1) var(--impact-delay, 0ms) both;
 }
 
@@ -293,46 +282,6 @@
   }
 }
 
-@keyframes swipeArc {
-  0% {
-    opacity: 0;
-    stroke-dashoffset: 120;
-  }
-
-  25% {
-    opacity: 1;
-    stroke-dashoffset: 0;
-  }
-
-  75% {
-    opacity: 0.9;
-    stroke-dashoffset: 0;
-  }
-
-  100% {
-    opacity: 0;
-    stroke-dashoffset: -40;
-  }
-}
-
-@keyframes interceptBreak {
-  0% {
-    opacity: 0;
-    stroke-dashoffset: 24;
-  }
-
-  20%,
-  70% {
-    opacity: 0.95;
-    stroke-dashoffset: 0;
-  }
-
-  100% {
-    opacity: 0;
-    stroke-dashoffset: -12;
-  }
-}
-
 @keyframes interceptCrossPop {
   0% {
     opacity: 0;
@@ -363,8 +312,6 @@
   .prestigeGlow,
   .turnoverGlow,
   .victimFlash,
-  .stealSwipeArc,
-  .interceptBreakLine,
   .interceptCross,
   .spark,
   .scorerHalo,

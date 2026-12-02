@@ -278,7 +278,7 @@ def _map_trajectory(trajectory, id_map, fallback_team_engine_id=None):
     to_team_id = id_map.player_team_id_by_engine.get(trajectory.to_player_id)
     if to_team_id is None:
         to_team_id = from_team_id
-    return {
+    mapped = {
         "type": trajectory.type,
         "fromPosition": {
             "x": _map_x(trajectory.from_position[0]),
@@ -298,3 +298,12 @@ def _map_trajectory(trajectory, id_map, fallback_team_engine_id=None):
         "toTeamId": to_team_id,
         "progress": 1.0,
     }
+    if trajectory.intended_to_position is not None:
+        mapped["intendedToPosition"] = {
+            "x": _map_x(trajectory.intended_to_position[0]),
+            "y": _map_y(trajectory.intended_to_position[1]),
+        }
+        mapped["intendedToPlayerId"] = _map_optional_id(
+            trajectory.intended_to_player_id, id_map.player_id_by_engine
+        )
+    return mapped

@@ -407,6 +407,7 @@ export default function MatchBroadcast() {
                 sourceTrajectory.type === 'shot'
                   ? normalizeShotTarget(sourceTrajectory.toPosition)
                   : sourceTrajectory.toPosition,
+              intendedTo: sourceTrajectory.intendedToPosition ?? undefined,
               fromTeam: teamSideFor(sourceTrajectory.fromTeamId),
               toTeam: teamSideFor(sourceTrajectory.toTeamId),
               progress: sourceTrajectory.progress,
@@ -484,8 +485,17 @@ export default function MatchBroadcast() {
     }
 
     lastCommentaryFrameRef.current = latestCommentaryFrame;
-    if (!isCommentaryMuted) commentaryVoiceControllerRef.current?.trySpeak(latestCommentaryText, locale);
-  }, [isCommentaryMuted, latestCommentaryFrame, latestCommentaryText, locale, matchId, simulation]);
+    if (!isCommentaryMuted) {
+      commentaryVoiceControllerRef.current?.trySpeak(latestCommentaryText, locale);
+      const upcomingEntries = [...commentaryByFrame.entries()]
+        .filter(([frame]) => frame > latestCommentaryFrame)
+        .sort(([first], [second]) => first - second);
+      const nextEntry = upcomingEntries[0];
+      if (nextEntry) {
+        commentaryVoiceControllerRef.current?.prefetch(nextEntry[1], locale);
+      }
+    }
+  }, [commentaryByFrame, isCommentaryMuted, latestCommentaryFrame, latestCommentaryText, locale, matchId, simulation]);
 
   useEffect(() => {
     if (playback.isComplete) setIsVictoryDismissed(false);
@@ -523,8 +533,21 @@ export default function MatchBroadcast() {
     }
   }, [playback.isPaused]);
 
+  useEffect(() => {
+    const shouldPlayAmbient = !isLoading && Boolean(simulation) && !playback.isPaused && !playback.isComplete;
+    sfxPlayerRef.current?.setAmbientActive(shouldPlayAmbient);
+  }, [isLoading, playback.isComplete, playback.isPaused, simulation]);
+
   const handlePlayCourtEffects = useCallback(
-    (effects: FrameEffect[], delays: { rimImpactDelayMs: number; reboundCatchDelayMs: number }) => {
+    (
+      effects: FrameEffect[],
+      delays: {
+        rimImpactDelayMs: number;
+        reboundCatchDelayMs: number;
+        stealImpactDelayMs: number;
+        interceptImpactDelayMs: number;
+      },
+    ) => {
       if (playback.isPaused || !sfxPlayerRef.current) return;
       const sfx = sfxPlayerRef.current;
       const hasScore = effects.some((effect) => effect.kind === 'score');
@@ -534,9 +557,9 @@ export default function MatchBroadcast() {
         } else if (effect.kind === 'rebound') {
           sfx.play('rebound', delays.reboundCatchDelayMs);
         } else if (effect.kind === 'steal') {
-          sfx.play('steal', 0);
+          sfx.play('steal', delays.stealImpactDelayMs);
         } else if (effect.kind === 'intercept') {
-          sfx.play('intercept', 0);
+          sfx.play('intercept', delays.interceptImpactDelayMs);
         } else if (effect.kind === 'foul') {
           sfx.play('foul', 0);
         } else if (effect.kind === 'miss' && !hasScore) {
@@ -622,6 +645,11 @@ export default function MatchBroadcast() {
       const position = positionsById.get(playerId) ?? previousPositionsById.get(playerId);
       return position ? { x: position.x, y: position.y } : null;
     };
+    const previousPlayerPos = (playerId: string | null | undefined) => {
+      if (!playerId) return null;
+      const position = previousPositionsById.get(playerId) ?? positionsById.get(playerId);
+      return position ? { x: position.x, y: position.y } : null;
+    };
 
     const effects: FrameEffect[] = [];
     for (const event of events) {
@@ -685,7 +713,7 @@ export default function MatchBroadcast() {
           defenderName,
           defenderPos: playerPos(defenderId),
           victimName: shortNameFor(playersById.get(event.playerId ?? '')?.name),
-          victimPos: playerPos(event.playerId),
+          victimPos: previousPlayerPos(event.playerId),
           teamAbbreviation: abbreviationOf(defenderId),
         });
       } else if (event.type === 'pass_intercepted' && event.targetPlayerId) {
@@ -699,7 +727,7 @@ export default function MatchBroadcast() {
           defenderName,
           defenderPos: playerPos(defenderId),
           passerName: shortNameFor(playersById.get(event.playerId ?? '')?.name),
-          passerPos: playerPos(event.playerId),
+          passerPos: previousPlayerPos(event.playerId),
           teamAbbreviation: abbreviationOf(defenderId),
         });
       } else if (event.type === 'foul') {
@@ -709,7 +737,7 @@ export default function MatchBroadcast() {
           teamSide: sideOf(event.playerId),
           playerId: event.playerId ?? null,
           playerName: shortNameFor(playersById.get(event.playerId ?? '')?.name),
-          playerPos: playerPos(event.playerId),
+          playerPos: previousPlayerPos(event.playerId),
           defenderName: event.targetPlayerId ? shortNameFor(playersById.get(event.targetPlayerId)?.name) : null,
           teamAbbreviation: abbreviationOf(event.playerId),
         });

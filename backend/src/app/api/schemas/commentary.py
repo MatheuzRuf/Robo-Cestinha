@@ -84,3 +84,10 @@ class GenerateCommentaryBatchResponse(BaseModel):
     """Pre-generated commentary indexed by simulation frame."""
 
     commentaries: list[CommentaryFrameResponse]
+
+
+class SynthesizeCommentaryTtsRequest(BaseModel):
+    """Request payload for synthesizing live commentary text into speech."""
+
+    text: str = Field(min_length=1, max_length=300)
+    locale: Literal["en-US", "pt-BR"] = "en-US"

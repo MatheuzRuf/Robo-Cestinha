@@ -148,15 +148,9 @@ function ScoreBurst({
       {Array.from({ length: rayCount }, (_, index) => {
         const angle = (360 / rayCount) * index;
         return (
-          <line
-            key={`ray-${index}`}
-            x1={hoop.x + 6}
-            y1={hoop.y}
-            x2={hoop.x + rayLength}
-            y2={hoop.y}
-            className={styles.spark}
-            style={{ transform: `rotate(${angle}deg)`, transformOrigin: `${hoop.x}px ${hoop.y}px` }}
-          />
+          <g key={`ray-${index}`} transform={`translate(${hoop.x}, ${hoop.y}) rotate(${angle})`}>
+            <line x1={6} y1={0} x2={rayLength} y2={0} className={styles.spark} />
+          </g>
         );
       })}
       <CalloutPill x={hoop.x} y={hoop.y - 28} label={isThree ? '3PT +3' : '+2'} color={color} delayMs={impactDelayMs} />
@@ -214,38 +208,32 @@ function ReboundPulse({ effect, catchDelayMs }: { effect: ReboundEffect; catchDe
   );
 }
 
-function StealPulse({ effect, delayMs }: { effect: StealEffect; delayMs: number }) {
-  const center = effect.defenderPos ? toSvg(effect.defenderPos) : null;
+function StealPulse({
+  effect,
+  delayMs,
+  contactPos = null,
+}: {
+  effect: StealEffect;
+  delayMs: number;
+  contactPos?: EffectPosition | null;
+}) {
+  const burstPoint = contactPos ?? effect.defenderPos;
+  const center = burstPoint ? toSvg(burstPoint) : null;
   if (!center) return null;
   const victim = effect.victimPos ? toSvg(effect.victimPos) : null;
+  const showVictimFlash = Boolean(victim && Math.hypot(victim.x - center.x, victim.y - center.y) <= 140);
   const style = { '--effect-color': 'var(--color-effect-steal)', '--impact-delay': `${delayMs}ms` } as CSSProperties;
-  const midX = victim ? (victim.x + center.x) / 2 : center.x;
-  const midY = victim ? (victim.y + center.y) / 2 - 20 : center.y - 20;
 
   return (
     <g className={styles.effectLayer} style={style} aria-hidden="true">
-      {victim ? (
-        <>
-          <circle cx={victim.x} cy={victim.y} r={17} className={styles.victimFlash} />
-          <path
-            d={`M ${victim.x} ${victim.y} Q ${midX} ${midY} ${center.x} ${center.y}`}
-            className={styles.stealSwipeArc}
-          />
-        </>
-      ) : null}
+      {victim && showVictimFlash ? <circle cx={victim.x} cy={victim.y} r={16} className={styles.victimFlash} /> : null}
       <circle cx={center.x} cy={center.y} r={22} className={styles.turnoverGlow} />
       <circle cx={center.x} cy={center.y} r={14} className={`${styles.shockwave} ${styles.shockwaveOuter}`} />
       <circle cx={center.x} cy={center.y} r={9} className={`${styles.shockwave} ${styles.shockwaveInner}`} />
       {[0, 60, 120, 180, 240, 300].map((angle) => (
-        <line
-          key={`steal-ray-${angle}`}
-          x1={center.x + 12}
-          y1={center.y}
-          x2={center.x + 26}
-          y2={center.y}
-          className={styles.spark}
-          style={{ transform: `rotate(${angle}deg)`, transformOrigin: `${center.x}px ${center.y}px` }}
-        />
+        <g key={`steal-ray-${angle}`} transform={`translate(${center.x}, ${center.y}) rotate(${angle})`}>
+          <line x1={12} y1={0} x2={26} y2={0} className={styles.spark} />
+        </g>
       ))}
       <CalloutPill x={center.x} y={center.y - 28} label="STEAL" color="var(--color-effect-steal)" delayMs={delayMs} />
     </g>
@@ -255,7 +243,6 @@ function StealPulse({ effect, delayMs }: { effect: StealEffect; delayMs: number 
 function InterceptPulse({ effect, delayMs }: { effect: InterceptEffect; delayMs: number }) {
   const center = effect.defenderPos ? toSvg(effect.defenderPos) : null;
   if (!center) return null;
-  const passer = effect.passerPos ? toSvg(effect.passerPos) : null;
   const style = {
     '--effect-color': 'var(--color-effect-intercept)',
     '--impact-delay': `${delayMs}ms`,
@@ -263,26 +250,19 @@ function InterceptPulse({ effect, delayMs }: { effect: InterceptEffect; delayMs:
 
   return (
     <g className={styles.effectLayer} style={style} aria-hidden="true">
-      {passer ? (
-        <line x1={passer.x} y1={passer.y} x2={center.x} y2={center.y} className={styles.interceptBreakLine} />
-      ) : null}
       <circle cx={center.x} cy={center.y} r={22} className={styles.turnoverGlow} />
       <circle cx={center.x} cy={center.y} r={14} className={`${styles.shockwave} ${styles.shockwaveOuter}`} />
       <circle cx={center.x} cy={center.y} r={9} className={`${styles.shockwave} ${styles.shockwaveInner}`} />
-      <g className={styles.interceptCross} style={{ transformOrigin: `${center.x}px ${center.y}px` }}>
-        <line x1={center.x - 11} y1={center.y - 11} x2={center.x + 11} y2={center.y + 11} />
-        <line x1={center.x + 11} y1={center.y - 11} x2={center.x - 11} y2={center.y + 11} />
+      <g transform={`translate(${center.x}, ${center.y})`}>
+        <g className={styles.interceptCross}>
+          <line x1={-11} y1={-11} x2={11} y2={11} />
+          <line x1={11} y1={-11} x2={-11} y2={11} />
+        </g>
       </g>
       {[45, 135, 225, 315].map((angle) => (
-        <line
-          key={`int-ray-${angle}`}
-          x1={center.x + 14}
-          y1={center.y}
-          x2={center.x + 28}
-          y2={center.y}
-          className={styles.spark}
-          style={{ transform: `rotate(${angle}deg)`, transformOrigin: `${center.x}px ${center.y}px` }}
-        />
+        <g key={`int-ray-${angle}`} transform={`translate(${center.x}, ${center.y}) rotate(${angle})`}>
+          <line x1={14} y1={0} x2={28} y2={0} className={styles.spark} />
+        </g>
       ))}
       <CalloutPill
         x={center.x}
@@ -311,10 +291,16 @@ export function CourtEffectsSvg({
   effects,
   rimImpactDelayMs = 0,
   reboundCatchDelayMs = 0,
+  stealImpactDelayMs = 0,
+  stealContactPos = null,
+  interceptImpactDelayMs = 0,
 }: {
   effects: FrameEffect[];
   rimImpactDelayMs?: number;
   reboundCatchDelayMs?: number;
+  stealImpactDelayMs?: number;
+  stealContactPos?: EffectPosition | null;
+  interceptImpactDelayMs?: number;
 }) {
   return (
     <>
@@ -337,10 +323,19 @@ export function CourtEffectsSvg({
           return <MissFlash key={`miss-${effect.sequence}`} hoopSide={effect.hoopSide} />;
         }
         if (effect.kind === 'steal') {
-          return <StealPulse key={`steal-${effect.sequence}`} effect={effect} delayMs={rimImpactDelayMs} />;
+          return (
+            <StealPulse
+              key={`steal-${effect.sequence}`}
+              effect={effect}
+              delayMs={stealImpactDelayMs}
+              contactPos={stealContactPos}
+            />
+          );
         }
         if (effect.kind === 'intercept') {
-          return <InterceptPulse key={`intercept-${effect.sequence}`} effect={effect} delayMs={rimImpactDelayMs} />;
+          return (
+            <InterceptPulse key={`intercept-${effect.sequence}`} effect={effect} delayMs={interceptImpactDelayMs} />
+          );
         }
         return <FoulPulse key={`foul-${effect.sequence}`} effect={effect} delayMs={rimImpactDelayMs} />;
       })}

@@ -252,11 +252,15 @@ class StateMachine:
             )
             duration_s = 1.5
             target_player_id = receiver.player_id
+            intended_to_position = None
+            intended_to_player_id = None
             if not success and stealer is not None:
-                # Trajetória interceptada aponta para o interceptador.
+                # Trajetória interceptada aponta para o interceptador, preservando o alvo original.
                 to_position = stealer.court_pos.to_tuple()
                 to_player_id = stealer.player_id
                 target_player_id = stealer.player_id
+                intended_to_position = receiver.court_pos.to_tuple()
+                intended_to_player_id = receiver.player_id
             else:
                 to_position = receiver.court_pos.to_tuple()
                 to_player_id = receiver.player_id
@@ -266,6 +270,8 @@ class StateMachine:
                 to_position=to_position,
                 from_player_id=handler.player_id,
                 to_player_id=to_player_id,
+                intended_to_position=intended_to_position,
+                intended_to_player_id=intended_to_player_id,
             )
             if success:
                 state.active_handler_id = receiver.player_id
@@ -427,9 +433,13 @@ class StateMachine:
         )
         duration_s = 1.5
         acting_team_id = state.possession_team_id
+        intended_to_position = None
+        intended_to_player_id = None
         if not success and stealer is not None:
             to_position = stealer.court_pos.to_tuple()
             to_player_id = stealer.player_id
+            intended_to_position = receiver.court_pos.to_tuple()
+            intended_to_player_id = receiver.player_id
         else:
             to_position = receiver.court_pos.to_tuple()
             to_player_id = receiver.player_id
@@ -439,6 +449,8 @@ class StateMachine:
             to_position=to_position,
             from_player_id=handler.player_id,
             to_player_id=to_player_id,
+            intended_to_position=intended_to_position,
+            intended_to_player_id=intended_to_player_id,
         )
         outcome = "success" if success else "turnover"
         possession_intact = success

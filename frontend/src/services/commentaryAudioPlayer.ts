@@ -157,6 +157,23 @@ export class CommentaryAudioPlayer {
   }
 }
 
+function pickBestBrowserVoice(locale: Locale): SpeechSynthesisVoice | null {
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+  const target = locale.toLowerCase();
+  const langPrefix = target.split('-')[0] ?? target;
+  const matching = voices.filter(
+    (voice) => voice.lang.toLowerCase() === target || voice.lang.toLowerCase().startsWith(`${langPrefix}-`),
+  );
+  const candidates = matching.length > 0 ? matching : voices;
+  return (
+    candidates.find((voice) => /natural|neural|google|microsoft/i.test(voice.name)) ??
+    candidates.find((voice) => !voice.localService) ??
+    candidates[0] ??
+    null
+  );
+}
+
 function speakInBrowser(text: string, locale: Locale, signal: AbortSignal): Promise<void> {
   if (
     typeof window === 'undefined' ||
@@ -170,8 +187,9 @@ function speakInBrowser(text: string, locale: Locale, signal: AbortSignal): Prom
     let finished = false;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = locale;
-    utterance.voice =
-      window.speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase() === locale.toLowerCase()) ?? null;
+    utterance.rate = 1.08;
+    utterance.pitch = 1.04;
+    utterance.voice = pickBestBrowserVoice(locale);
     const cleanup = () => {
       signal.removeEventListener('abort', stop);
       utterance.onend = null;

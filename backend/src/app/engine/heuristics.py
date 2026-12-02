@@ -136,7 +136,7 @@ def resolve_pass_outcome(
             continue
         if t < 0.05:
             continue
-        if t > 0.95 and dist > 0.75:
+        if t > 0.95 and dist > 0.5:
             continue
         is_direct_block = dist <= PASS_DIRECT_BLOCK_DIST and 0.05 <= t <= 0.95
         lane_defenders.append((defender, dist, is_direct_block))

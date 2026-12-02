@@ -461,18 +461,19 @@ export class FactExtractor {
 }
 
 export function phaseForFrame(frame: number, totalFrames: number): string {
-  if (!Number.isFinite(frame) || !Number.isFinite(totalFrames) || totalFrames <= 0) return 'Q1';
+  if (!Number.isFinite(frame) || !Number.isFinite(totalFrames) || totalFrames <= 0) return 'first quarter';
   const progress = Math.min(1, Math.max(0, frame / totalFrames));
   if (progress >= 0.9) return 'crunch time';
-  return `Q${Math.min(4, Math.floor(progress * 4) + 1)}`;
+  const quarterIndex = Math.min(3, Math.floor(progress * 4));
+  return ['first quarter', 'second quarter', 'third quarter', 'fourth quarter'][quarterIndex] ?? 'fourth quarter';
 }
 
 export function timeLeftForFrame(frame: number, totalFrames: number): string {
-  if (!Number.isFinite(frame) || !Number.isFinite(totalFrames) || totalFrames <= 0) return '~48 min left';
+  if (!Number.isFinite(frame) || !Number.isFinite(totalFrames) || totalFrames <= 0) return 'about 48 minutes left';
   const remainingSeconds = Math.max(0, ((totalFrames - frame) / totalFrames) * GAME_DURATION_SECONDS);
   if (remainingSeconds <= 10) return 'final seconds';
   const remainingMinutes = Math.round(remainingSeconds / 60);
-  if (remainingMinutes === 1) return '~1 minute left';
-  if (remainingSeconds < 120) return 'under 2 min';
-  return `~${remainingMinutes} min left`;
+  if (remainingMinutes <= 1) return 'about 1 minute left';
+  if (remainingSeconds < 120) return 'under 2 minutes left';
+  return `about ${remainingMinutes} minutes left`;
 }
