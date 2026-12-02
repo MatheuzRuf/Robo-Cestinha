@@ -8,10 +8,10 @@ from collections import deque
 from app.engine.entities import GameState, LivePlayer
 from app.engine.grid import DIRECTION_VECTORS, GRID_HEIGHT, GRID_WIDTH, CourtPosition
 
-ROLE_LANES = {"PG": 2, "SG": 4, "SF": 0, "PF": 3, "C": 1}
-ROLE_DEPTHS = {"PG": 0, "SG": 1, "SF": 1, "PF": 2, "C": 2}
-LANE_ORDER = (2, 4, 0, 3, 1)
-DEPTH_ORDER = (0, 1, 1, 2, 2)
+ROLE_LANES = {"PG": 3, "SG": 6, "SF": 0, "PF": 4, "C": 2}
+ROLE_DEPTHS = {"PG": 0, "SG": 2, "SF": 2, "PF": 3, "C": 3}
+LANE_ORDER = (3, 6, 0, 4, 2, 5, 1)
+DEPTH_ORDER = (0, 2, 2, 3, 3)
 
 
 def _offensive_target(
@@ -20,27 +20,29 @@ def _offensive_target(
     """Retorna o alvo de espaçamento ofensivo para um jogador sem a bola."""
     role = player.position5
     hx = handler.court_pos.x
-    if attack_direction == 1:  # atacando à direita
+    center_y = GRID_HEIGHT // 2
+    max_x = GRID_WIDTH - 1
+    if attack_direction == 1:
         if role in ("PF", "C"):
-            target_x = min(8, max(hx + 2, 7))
+            target_x = min(max_x - 1, max(hx + 3, 11))
         elif role in ("SG", "SF"):
-            target_x = min(8, max(hx + 1, 6))
-        else:  # PG sem a bola, topo do garrafão
-            target_x = min(7, max(hx, 6))
-    else:  # atacando à esquerda
-        if role in ("PF", "C"):
-            target_x = max(1, min(hx - 2, 2))
-        elif role in ("SG", "SF"):
-            target_x = max(1, min(hx - 1, 3))
+            target_x = min(max_x - 1, max(hx + 2, 10))
         else:
-            target_x = max(2, min(hx, 3))
+            target_x = min(max_x - 3, max(hx, 9))
+    else:
+        if role in ("PF", "C"):
+            target_x = max(1, min(hx - 3, 3))
+        elif role in ("SG", "SF"):
+            target_x = max(1, min(hx - 2, 4))
+        else:
+            target_x = max(3, min(hx, 5))
 
     if role in ("PF", "C"):
-        y = 2
+        y = center_y
     elif role in ("SG", "SF"):
-        y = 4 if player.court_pos.y >= 2 else 0
+        y = GRID_HEIGHT - 1 if player.court_pos.y >= center_y else 0
     else:
-        y = 2
+        y = center_y
     return CourtPosition(target_x, y)
 
 
@@ -55,6 +57,9 @@ def reposition_players(state: GameState, rng: random.Random) -> None:
     defense = state.defending_team.get_on_court_players()
     handler = state.attacking_team.get_player(state.active_handler_id)
     attack_direction = 1 if state.is_attacking_team_home() else -1
+    center_y = GRID_HEIGHT // 2
+    max_x = GRID_WIDTH - 1
+    max_y = GRID_HEIGHT - 1
     targets = {handler.player_id: handler.court_pos}
     used_lanes = set()
 
@@ -62,10 +67,10 @@ def reposition_players(state: GameState, rng: random.Random) -> None:
         lane = max(
             0,
             min(
-                4,
+                max_y,
                 ROLE_LANES.get(player.position5, LANE_ORDER[index])
                 + handler.court_pos.y
-                - 2,
+                - center_y,
             ),
         )
         if lane in used_lanes:
@@ -75,7 +80,6 @@ def reposition_players(state: GameState, rng: random.Random) -> None:
             continue
         depth = ROLE_DEPTHS.get(player.position5, DEPTH_ORDER[index])
         frontcourt_target = _offensive_target(player, handler, attack_direction)
-        # Avanço para o meio-campo com perfil de profundidade/função preservado.
         if attack_direction == 1:
             target_x = max(
                 handler.court_pos.x + attack_direction * depth, frontcourt_target.x
@@ -90,27 +94,27 @@ def reposition_players(state: GameState, rng: random.Random) -> None:
     attackers_sorted = sorted(offense, key=lambda player: player.position5)
     for defender, attacker in zip(defenders_sorted, attackers_sorted):
         if attack_direction == 1:
-            target_x = min(attacker.court_pos.x + attack_direction, 8)
-            if attacker.court_pos.x == 9:
-                target_x = 8
+            target_x = min(attacker.court_pos.x + attack_direction, max_x - 1)
+            if attacker.court_pos.x == max_x:
+                target_x = max_x - 1
         else:
             target_x = max(attacker.court_pos.x + attack_direction, 1)
             if attacker.court_pos.x == 0:
                 target_x = 1
         targets[defender.player_id] = CourtPosition(target_x, attacker.court_pos.y)
 
-    # Proteção da pintura: puxa o C (e PF, se longe) para perto da cesta quando
-    # a bola entra no meio-campo.
-    if (attack_direction == 1 and handler.court_pos.x >= 4) or (
-        attack_direction == -1 and handler.court_pos.x <= 5
+    half_x = GRID_WIDTH // 2
+    if (attack_direction == 1 and handler.court_pos.x >= half_x - 1) or (
+        attack_direction == -1 and handler.court_pos.x <= half_x + 1
     ):
         for defender in defenders_sorted:
             role = defender.position5
-            backup_x = 8 if attack_direction == 1 else 1
+            backup_x = max_x - 1 if attack_direction == 1 else 1
             if role == "C" or (
-                role == "PF" and defender.court_pos.distance_to((backup_x, 2)) > 4.0
+                role == "PF"
+                and defender.court_pos.distance_to((backup_x, center_y)) > 5.0
             ):
-                targets[defender.player_id] = CourtPosition(backup_x, 2)
+                targets[defender.player_id] = CourtPosition(backup_x, center_y)
 
     players = offense + defense
     for player in rng.sample(players, len(players)):
@@ -125,17 +129,41 @@ def _step_toward(
 ) -> None:
     current = player.court_pos
     occupied = {other.court_pos for other in players if other is not player}
-    free = [
-        CourtPosition(x, y)
-        for x in range(GRID_WIDTH)
-        for y in range(GRID_HEIGHT)
-        if CourtPosition(x, y) not in occupied
-    ]
-    distance = min(position.distance_to(target) for position in free)
-    goals = [position for position in free if position.distance_to(target) == distance]
-    if current in goals:
+    if target not in occupied:
+        goal = target
+    else:
+        free = [
+            CourtPosition(x, y)
+            for x in range(GRID_WIDTH)
+            for y in range(GRID_HEIGHT)
+            if CourtPosition(x, y) not in occupied
+        ]
+        distance = min(position.distance_to(target) for position in free)
+        goals = [
+            position for position in free if position.distance_to(target) == distance
+        ]
+        if current in goals:
+            return
+        goal = rng.choice(goals)
+    if current == goal:
         return
-    goal = rng.choice(goals)
+
+    current_dist = current.distance_to(goal)
+    best_neighbor: CourtPosition | None = None
+    best_dist = current_dist
+    for dx, dy in DIRECTION_VECTORS.values():
+        if dx == 0 and dy == 0:
+            continue
+        candidate = CourtPosition(current.x + dx, current.y + dy)
+        if candidate == current or candidate in occupied:
+            continue
+        dist = candidate.distance_to(goal)
+        if dist < best_dist:
+            best_dist = dist
+            best_neighbor = candidate
+    if best_neighbor is not None:
+        player.court_pos = best_neighbor
+        return
 
     queue = deque([current])
     visited = {current}

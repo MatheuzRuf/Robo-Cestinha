@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Volume2, VolumeX } from 'lucide-react';
 import { useTranslation } from '../../../../lib/i18n/i18n';
 import styles from './CommentaryChat.module.css';
 
@@ -45,7 +45,7 @@ export function CommentaryChat({ messages, currentFrame, isTyping, muted, onMute
             aria-label={t(muted ? 'match_broadcast.commentary.unmute_voice' : 'match_broadcast.commentary.mute_voice')}
             aria-pressed={!muted}
           >
-            <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+            {muted ? <VolumeX size={14} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
           </button>
           <button
             className={styles.toggle}

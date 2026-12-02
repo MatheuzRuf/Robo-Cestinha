@@ -1,5 +1,6 @@
 """API schemas for generated live-match commentary."""
 
+import uuid
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -27,6 +28,7 @@ class CommentaryStatsSchema(BaseModel):
     """Cumulative statistics at the requested frame."""
 
     sc: CommentaryScoreSchema
+    teams: dict[str, str] | None = None
     tf: dict[str, int]
     pp: dict[str, int]
     pf: dict[str, int] = Field(default_factory=dict)
@@ -65,6 +67,7 @@ class CommentarySnapshotSchema(BaseModel):
 class GenerateCommentaryBatchRequest(BaseModel):
     """Request payload for preloading commentary for a full simulation."""
 
+    match_id: uuid.UUID | None = None
     snapshots: list[CommentarySnapshotSchema] = Field(max_length=250)
     recent_commentary: list[str] = Field(default_factory=list, max_length=3)
     locale: Literal["en-US", "pt-BR"] = "en-US"

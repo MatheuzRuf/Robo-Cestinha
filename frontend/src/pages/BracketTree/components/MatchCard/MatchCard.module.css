@@ -1,10 +1,11 @@
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+  overflow: hidden;
   transition:
     border-color 140ms ease,
     box-shadow 140ms ease;
@@ -14,51 +15,53 @@
   border-color: var(--color-border-input);
 }
 
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  background: color-mix(in srgb, var(--color-surface-raised) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+}
+
 .matchNumber {
   color: var(--color-text-muted);
-  font: 600 0.7rem var(--font-mono);
+  font: 700 0.66rem var(--font-mono);
   letter-spacing: 0.05em;
+}
+
+.statusTag {
+  color: var(--color-primary);
+  font: 700 0.62rem var(--font-body);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .teams {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
 }
 
-.team {
+.teamRow {
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
+  padding: 6px 10px;
+  transition: background-color 120ms ease;
 }
 
-.legendsButton {
-  flex-shrink: 0;
-  padding: 0.35rem 0.55rem;
-  border: 1px solid var(--color-primary);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-primary);
-  white-space: nowrap;
-  font: 700 0.65rem var(--font-mono);
-  cursor: pointer;
+.teamRow + .teamRow {
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
 }
 
-.legendsButtonActive {
-  background: var(--color-primary);
-  color: var(--color-bg);
-  box-shadow: 0 0 0.75rem color-mix(in srgb, var(--color-primary) 45%, transparent);
+.teamWinner {
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
 }
 
-.legendsButton:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+.teamLoser {
+  opacity: 0.62;
 }
 
 .teamMain {
@@ -69,9 +72,10 @@
 }
 
 .teamLogo {
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--radius-sm);
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: 0 0 auto;
+  border-radius: 3px;
 }
 
 .teamName,
@@ -79,6 +83,7 @@
 .teamNameHighlight {
   display: block;
   overflow: hidden;
+  font-size: 0.84rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -95,15 +100,74 @@
 
 .emptyTeam {
   color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.teamRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.legendsButton {
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-primary);
+  white-space: nowrap;
+  font: 700 0.6rem var(--font-mono);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.legendsButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+.legendsButtonActive {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+}
+
+.legendsButton:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.legendsButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .score {
-  flex-shrink: 0;
+  min-width: 1.5rem;
+  text-align: right;
+  color: var(--color-text-muted);
+  font: 700 0.86rem var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.scoreWinner {
   color: var(--color-text);
-  font: 700 0.85rem var(--font-mono);
 }
 
 .actions {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+  background: color-mix(in srgb, var(--color-surface-raised) 35%, transparent);
+}
+
+.actions > button {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 0.74rem;
 }

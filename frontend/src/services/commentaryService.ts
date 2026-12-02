@@ -14,6 +14,7 @@ export async function generateCommentaryBatch(
   snapshots: CommentarySnapshot[],
   signal: AbortSignal,
   locale: Locale = 'en-US',
+  matchId?: string,
 ): Promise<CommentaryFrameResult[]> {
   if (snapshots.length === 0) return [];
 
@@ -25,6 +26,7 @@ export async function generateCommentaryBatch(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        ...(matchId ? { match_id: matchId } : {}),
         snapshots: batch.map(serializeCommentarySnapshot),
         recent_commentary: recentCommentary,
         locale,

@@ -6,5 +6,5 @@ export const TEAM_COLORS: Record<Team, string> = {
 };
 
 export const BALL_COLOR = '#f97316';
-export const PLAYER_RADIUS = 18;
-export const BALL_RADIUS = 8;
+export const PLAYER_RADIUS = 13.5;
+export const BALL_RADIUS = 7.2;

@@ -142,7 +142,7 @@ def test_generate_batch_requests_ten_snapshots_in_one_provider_call():
     ):
         assert phrase not in prompt.casefold()
     assert content["locale"] == "en-US"
-    assert body["max_tokens"] == 600
+    assert body["max_tokens"] == 900
     assert body["temperature"] == 0.85
 
 
@@ -193,9 +193,7 @@ def test_generate_batch_returns_null_when_provider_fails():
             CommentaryService().generate_batch([_snapshot()], locale="pt-BR")
         )
 
-    assert results == [
-        {"f": 30, "c": None}
-    ]
+    assert results == [{"f": 30, "c": None}]
 
 
 def test_generate_batch_skips_banned_score_template():
@@ -525,3 +523,83 @@ def test_generate_batch_splits_more_than_ten_snapshots():
     assert [result["f"] for result in results] == list(range(1, 13))
     assert generate_sync.call_count == 2
     assert [len(call.args[0]) for call in generate_sync.call_args_list] == [10, 2]
+
+
+def test_generate_batch_parses_markdown_fenced_json():
+    snapshot = _snapshot()
+    fenced = '```json\n[{"f": 30, "c": "Lakers stretch the lead with crisp ball movement!"}]\n```'
+    response_body = {"choices": [{"message": {"content": fenced}}]}
+
+    with patch("app.domain.commentary.service.urlopen") as response:
+        mock_response = response.return_value.__enter__.return_value
+        mock_response.status = 200
+        mock_response.read.return_value = json.dumps(response_body).encode()
+
+        results = asyncio.run(CommentaryService().generate_batch([snapshot]))
+
+    assert results == [
+        {"f": 30, "c": "Lakers stretch the lead with crisp ball movement!"}
+    ]
+
+
+def test_generate_or_load_batch_returns_cached_without_calling_provider():
+    import uuid
+
+    match_id = uuid.uuid4()
+    cached_lines = [{"f": 30, "c": "Cached broadcast call!"}]
+
+    class FakeMatchRepository:
+        def __init__(self):
+            self.saved = []
+
+        async def get_cached_commentary(self, mid, locale):
+            assert mid == match_id
+            assert locale == "en-US"
+            return cached_lines
+
+        async def save_cached_commentary(self, mid, locale, entries):
+            self.saved.append((mid, locale, entries))
+
+    repo = FakeMatchRepository()
+    with patch("app.domain.commentary.service.urlopen") as mock_urlopen:
+        results = asyncio.run(
+            CommentaryService(match_repository=repo).generate_or_load_batch(
+                [_snapshot()], [], "en-US", match_id=match_id
+            )
+        )
+
+    assert results == cached_lines
+    mock_urlopen.assert_not_called()
+    assert repo.saved == []
+
+
+def test_generate_or_load_batch_caches_generated_lines_on_miss():
+    import uuid
+
+    match_id = uuid.uuid4()
+    generated = [{"f": 30, "c": "Freshly generated call!"}]
+
+    class FakeMatchRepository:
+        def __init__(self):
+            self.saved = []
+
+        async def get_cached_commentary(self, mid, locale):
+            return None
+
+        async def save_cached_commentary(self, mid, locale, entries):
+            self.saved.append((mid, locale, entries))
+
+    repo = FakeMatchRepository()
+    with patch.object(
+        CommentaryService,
+        "generate_batch",
+        return_value=generated,
+    ):
+        results = asyncio.run(
+            CommentaryService(match_repository=repo).generate_or_load_batch(
+                [_snapshot()], [], "pt-BR", match_id=match_id
+            )
+        )
+
+    assert results == generated
+    assert repo.saved == [(match_id, "pt-BR", generated)]

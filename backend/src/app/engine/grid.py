@@ -1,7 +1,7 @@
-"""Grade espacial de 50 células que representa a quadra.
+"""Grade espacial de 105 células que representa a quadra.
 
-Discretized 10x5 grid (50 cells total), representing the NBA 94x50 ft court
-at a 2:1 ratio. No out-of-bounds: all positions clamp to [0, 9] x [0, 4].
+Discretized 15x7 grid (105 cells total), representing the NBA 94x50 ft court
+at ~6.7x8.3 ft per cell. No out-of-bounds: all positions clamp to [0, 14] x [0, 6].
 """
 
 from __future__ import annotations
@@ -38,23 +38,26 @@ DIRECTION_VECTORS: dict[Direction, tuple[int, int]] = {
 }
 
 
-GRID_WIDTH = 10  # X: 0 .. 9
-GRID_HEIGHT = 5  # Y: 0 .. 4
-TOTAL_CELLS = 50
+GRID_WIDTH = 15  # X: 0 .. 14
+GRID_HEIGHT = 7  # Y: 0 .. 6
+TOTAL_CELLS = GRID_WIDTH * GRID_HEIGHT
 
 # Rims
-RIM_A = (0, 2)  # Team A defends Rim A, Team B attacks Rim A
-RIM_B = (9, 2)  # Team B defends Rim B, Team A attacks Rim B
+RIM_A = (0, 3)  # Team A defends Rim A, Team B attacks Rim A
+RIM_B = (14, 3)  # Team B defends Rim B, Team A attacks Rim B
 
 # --- Spatial realism constants ------------------------------------------------
-# On-ball steals / fouls only possible when a defender is within this many
-# grid cells of the ball handler.
-ON_BALL_STEAL_MAX_DIST = 1.5
+# On-ball steals / fouls only possible when a defender is directly adjacent
+# (orthogonally within 1 cell ≈ 6.7–8.3 ft) to the ball handler.
+ON_BALL_STEAL_MAX_DIST = 1.05
 # Passes can only be intercepted by defenders within this many grid cells of
 # the passer -> receiver segment.
-PASS_INTERCEPT_MAX_DIST = 1.5
+PASS_INTERCEPT_MAX_DIST = 1.25
+# Defenders within this distance of the pass segment (strictly between passer
+# and receiver) directly obstruct the passing lane and trigger boosted steals.
+PASS_DIRECT_BLOCK_DIST = 0.5
 # Rebounds are primarily contested within this many grid cells of the rim.
-REBOUND_MAX_CELLS = 3.0
+REBOUND_MAX_CELLS = 4.25
 
 # Canonical NBA court geometry in feet (94 x 50 ft).
 COURT_WIDTH_FT = 94.0
@@ -104,6 +107,27 @@ def get_target_rim(attacking_team_is_a: bool) -> tuple[int, int]:
     return RIM_B if attacking_team_is_a else RIM_A
 
 
+def point_to_segment_projection(
+    point: CourtPosition, start: CourtPosition, end: CourtPosition
+) -> tuple[float, float]:
+    """Return ``(distance, t)`` from ``point`` to segment ``start``-``end``.
+
+    ``t`` is the clamped projection parameter in ``[0.0, 1.0]`` along the
+    directed segment from ``start`` (``0.0``) to ``end`` (``1.0``).
+    """
+    sx, sy = start.x, start.y
+    vx = end.x - sx
+    vy = end.y - sy
+    if vx == 0 and vy == 0:
+        return point.distance_to(start), 0.0
+    t = max(
+        0.0, min(1.0, ((point.x - sx) * vx + (point.y - sy) * vy) / (vx * vx + vy * vy))
+    )
+    closest_x = sx + t * vx
+    closest_y = sy + t * vy
+    return math.hypot(point.x - closest_x, point.y - closest_y), t
+
+
 def point_to_segment_distance(
     point: CourtPosition, start: CourtPosition, end: CourtPosition
 ) -> float:
@@ -111,17 +135,8 @@ def point_to_segment_distance(
 
     Se ``start == end``, o segmento degenera em um ponto e ``t`` é zerado.
     """
-    sx, sy = start.x, start.y
-    vx = end.x - sx
-    vy = end.y - sy
-    if vx == 0 and vy == 0:
-        return point.distance_to(start)
-    t = max(
-        0.0, min(1.0, ((point.x - sx) * vx + (point.y - sy) * vy) / (vx * vx + vy * vy))
-    )
-    closest_x = sx + t * vx
-    closest_y = sy + t * vy
-    return math.hypot(point.x - closest_x, point.y - closest_y)
+    distance, _ = point_to_segment_projection(point, start, end)
+    return distance
 
 
 def grid_to_court_ft(position: CourtPosition) -> tuple[float, float]:
@@ -155,22 +170,20 @@ def is_three_pointer(position: CourtPosition, attacking_team_is_a: bool) -> bool
 def get_initial_center_positions(is_team_a: bool) -> list[CourtPosition]:
     """Retorna as cinco posições iniciais para o saque no centro da quadra."""
     if is_team_a:
-        # Team A offensive side (columns 3-4, facing right towards 9)
         return [
-            CourtPosition(4, 2),  # PG (top of the key / center)
-            CourtPosition(4, 3),  # SG (wing right)
-            CourtPosition(4, 1),  # SF (wing left)
-            CourtPosition(3, 3),  # PF (high post)
-            CourtPosition(3, 1),  # C (center/interior)
+            CourtPosition(6, 3),  # PG (top of midcourt / center)
+            CourtPosition(6, 5),  # SG (wing right)
+            CourtPosition(6, 1),  # SF (wing left)
+            CourtPosition(5, 4),  # PF (high post)
+            CourtPosition(5, 2),  # C (center/interior)
         ]
     else:
-        # Team B defensive side (columns 5-6, facing left towards 0)
         return [
-            CourtPosition(5, 2),  # PG (defending center)
-            CourtPosition(5, 3),  # SG (defending wing)
-            CourtPosition(5, 1),  # SF (defending wing)
-            CourtPosition(6, 3),  # PF (defending interior)
-            CourtPosition(6, 1),  # C (defending rim/interior)
+            CourtPosition(8, 3),  # PG (defending center)
+            CourtPosition(8, 5),  # SG (defending wing)
+            CourtPosition(8, 1),  # SF (defending wing)
+            CourtPosition(9, 4),  # PF (defending interior)
+            CourtPosition(9, 2),  # C (defending rim/interior)
         ]
 
 
@@ -184,18 +197,18 @@ def get_inbound_positions(is_team_a: bool) -> list[CourtPosition]:
     """
     if is_team_a:
         return [
-            CourtPosition(1, 2),  # inbounder on the baseline near Rim A
-            CourtPosition(3, 2),  # free-throw area
-            CourtPosition(4, 1),  # left wing
-            CourtPosition(4, 3),  # right wing
-            CourtPosition(5, 2),  # top of the key
+            CourtPosition(1, 3),  # inbounder on the baseline near Rim A
+            CourtPosition(3, 3),  # free-throw area
+            CourtPosition(5, 1),  # left wing
+            CourtPosition(5, 5),  # right wing
+            CourtPosition(7, 3),  # midcourt outlet
         ]
     return [
-        CourtPosition(8, 2),  # inbounder on the baseline near Rim B
-        CourtPosition(6, 2),  # free-throw area
-        CourtPosition(5, 1),  # left wing
-        CourtPosition(5, 3),  # right wing
-        CourtPosition(4, 2),  # top of the key
+        CourtPosition(13, 3),  # inbounder on the baseline near Rim B
+        CourtPosition(11, 3),  # free-throw area
+        CourtPosition(9, 1),  # left wing
+        CourtPosition(9, 5),  # right wing
+        CourtPosition(7, 3),  # midcourt outlet
     ]
 
 
@@ -207,19 +220,17 @@ def get_defensive_reset_positions(is_team_a: bool) -> list[CourtPosition]:
     under its defended basket. Disjoint from :func:`get_inbound_positions`.
     """
     if is_team_a:
-        # Team B defending an inbound by team A near Rim A.
         return [
-            CourtPosition(8, 2),  # rim protector under Rim B
-            CourtPosition(7, 2),  # free-throw area
-            CourtPosition(6, 1),  # left wing
-            CourtPosition(6, 3),  # right wing
-            CourtPosition(9, 2),  # baseline pressure near the ball
+            CourtPosition(13, 3),  # rim protector under Rim B
+            CourtPosition(11, 3),  # free-throw area
+            CourtPosition(10, 1),  # left wing
+            CourtPosition(10, 5),  # right wing
+            CourtPosition(12, 2),  # interior help
         ]
-    # Team A defending an inbound by team B near Rim B.
     return [
-        CourtPosition(1, 2),  # rim protector under Rim A
-        CourtPosition(2, 2),  # free-throw area
-        CourtPosition(3, 1),  # left wing
-        CourtPosition(3, 3),  # right wing
-        CourtPosition(0, 2),  # baseline pressure near the ball
+        CourtPosition(1, 3),  # rim protector under Rim A
+        CourtPosition(3, 3),  # free-throw area
+        CourtPosition(4, 1),  # left wing
+        CourtPosition(4, 5),  # right wing
+        CourtPosition(2, 2),  # interior help
     ]

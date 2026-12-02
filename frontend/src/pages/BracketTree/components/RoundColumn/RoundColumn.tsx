@@ -7,13 +7,19 @@ export interface RoundMatch {
   matchId: string | null;
   userTeamId: string | null;
   status: string | null;
+  winnerTeamId: string | null;
   playbackContext: MatchPlaybackContext | null;
   playbackProgress: MatchPlaybackProgress | null;
   homeScore: number | null;
   awayScore: number | null;
   legendsSides: readonly ('home' | 'away')[];
+  isSimulating: boolean;
   onToggleLegends: (side: 'home' | 'away') => void;
-  teams: readonly [{ id: string; name: string } | null, { id: string; name: string } | null];
+  onQuickSimulate: () => void;
+  teams: readonly [
+    { id: string; name: string; abbreviation?: string | null; nba_team_id?: number | null } | null,
+    { id: string; name: string; abbreviation?: string | null; nba_team_id?: number | null } | null,
+  ];
 }
 
 interface RoundColumnProps {

@@ -228,6 +228,14 @@ export interface HeatmapCell {
   count: number;
 }
 
+export interface PlayerShotMarker {
+  sequence: number;
+  x: number;
+  y: number;
+  made: boolean;
+  shotValue: 2 | 3;
+}
+
 export interface LeadMarginSegment {
   side: 'home' | 'away' | 'tied';
   points: string;
@@ -261,7 +269,7 @@ export interface PassingNetwork {
 }
 
 export function buildPlayerHeatmap(frames: SimulationFrame[], playerId: string): HeatmapCell[] {
-  const columns = 12;
+  const columns = 15;
   const rows = 7;
   const bins = new Map<string, { column: number; row: number; count: number }>();
 
@@ -269,8 +277,8 @@ export function buildPlayerHeatmap(frames: SimulationFrame[], playerId: string):
     const position = frame.players.find((player) => player.playerId === playerId);
     if (!position) continue;
 
-    const column = Math.min(columns - 1, Math.floor((position.x / 95) * columns));
-    const row = Math.min(rows - 1, Math.floor((position.y / 51) * rows));
+    const column = Math.max(0, Math.min(columns - 1, Math.round((position.x / 94) * (columns - 1))));
+    const row = Math.max(0, Math.min(rows - 1, Math.round((position.y / 50) * (rows - 1))));
     const key = `${column}:${row}`;
     const bin = bins.get(key) ?? { column, row, count: 0 };
     bin.count += 1;
@@ -278,12 +286,44 @@ export function buildPlayerHeatmap(frames: SimulationFrame[], playerId: string):
   }
 
   const highestCount = Math.max(1, ...[...bins.values()].map((bin) => bin.count));
-  return [...bins.values()].map((bin) => ({
-    x: ((bin.column + 0.5) / columns) * 940,
-    y: ((bin.row + 0.5) / rows) * 500,
-    intensity: bin.count / highestCount,
-    count: bin.count,
-  }));
+  return [...bins.values()]
+    .map((bin) => ({
+      x: 24 + (bin.column / (columns - 1)) * 892,
+      y: 24 + (bin.row / (rows - 1)) * 452,
+      intensity: bin.count / highestCount,
+      count: bin.count,
+    }))
+    .sort((left, right) => left.intensity - right.intensity);
+}
+
+export function buildPlayerShots(simulation: SimulationResponse, playerId: string): PlayerShotMarker[] {
+  const framesByIteration = new Map(simulation.frames.map((frame) => [frame.iteration, frame]));
+  const madeByIter = new Set(
+    simulation.events
+      .filter((event) => event.type === 'shot_made' && event.playerId === playerId)
+      .map((event) => event.iteration),
+  );
+
+  const markers: PlayerShotMarker[] = [];
+  for (const event of simulation.events) {
+    if (event.type !== 'shot_attempted' || event.playerId !== playerId) continue;
+    const prevFrame = framesByIteration.get(event.iteration - 1);
+    const currFrame = framesByIteration.get(event.iteration);
+    const position =
+      prevFrame?.players.find((player) => player.playerId === playerId) ??
+      currFrame?.players.find((player) => player.playerId === playerId);
+    if (!position) continue;
+
+    const shotValue = Number(event.data.shotValue) === 3 ? 3 : 2;
+    markers.push({
+      sequence: event.sequence,
+      x: 24 + (Math.max(0, Math.min(94, position.x)) / 94) * 892,
+      y: 24 + (Math.max(0, Math.min(50, position.y)) / 50) * 452,
+      made: madeByIter.has(event.iteration),
+      shotValue,
+    });
+  }
+  return markers;
 }
 
 export function buildScorePath(frames: SimulationFrame[], side: 'home' | 'away') {

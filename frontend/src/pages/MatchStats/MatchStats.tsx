@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { ArrowDown, ArrowLeft, ArrowUp, Play } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { NbaImage } from '../../components/NbaImage';
@@ -9,11 +10,12 @@ import { useTranslation } from '../../lib/i18n/i18n';
 import { getNbaPlayerHeadshotUrl } from '../../lib/nbaImages';
 import { simulationService } from '../../services/simulationService';
 import { useSessionStore } from '../../stores/sessionStore';
-import type { SimulationFrame, SimulationPlayer, SimulationResponse, SimulationTeam } from '../../types/matchBroadcast';
+import type { SimulationPlayer, SimulationResponse, SimulationTeam } from '../../types/matchBroadcast';
 import {
   buildLeadMarginSummary,
   buildPassingNetwork,
   buildPlayerHeatmap,
+  buildPlayerShots,
   buildScorePath,
   deriveMatchStats,
   deriveMatchTrophies,
@@ -21,6 +23,10 @@ import {
   type PlayerMatchStats,
 } from './stats';
 import styles from './MatchStats.module.css';
+
+type HeatmapLayerMode = 'both' | 'heat' | 'shots';
+type BoxScoreSortKey =
+  'points' | 'fgPct' | 'threePct' | 'rebounds' | 'assists' | 'steals' | 'passesCompleted' | 'turnovers' | 'fouls';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 type TooltipAnchor = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -200,47 +206,156 @@ function PlayerRoster({
 }
 
 function CourtHeatmap({
-  frames,
+  simulation,
   player,
   description,
+  mode,
+  t,
   large = false,
 }: {
-  frames: SimulationFrame[];
+  simulation: SimulationResponse;
   player: SimulationPlayer;
   description: string;
+  mode: HeatmapLayerMode;
+  t: Translate;
   large?: boolean;
 }) {
-  const cells = useMemo(() => buildPlayerHeatmap(frames, player.playerId), [frames, player.playerId]);
+  const uid = useId().replace(/:/g, '');
+  const clipId = `heatmap-court-clip-${uid}`;
+  const blurId = `heatmap-blur-${uid}`;
+  const coolGradId = `heat-cool-${uid}`;
+  const warmGradId = `heat-warm-${uid}`;
+  const hotGradId = `heat-hot-${uid}`;
+
+  const cells = useMemo(
+    () => buildPlayerHeatmap(simulation.frames, player.playerId),
+    [simulation.frames, player.playerId],
+  );
+  const shots = useMemo(() => buildPlayerShots(simulation, player.playerId), [simulation, player.playerId]);
+  const showHeat = mode === 'both' || mode === 'heat';
+  const showShots = mode === 'both' || mode === 'shots';
 
   return (
-    <svg
-      className={`${styles.court} ${large ? styles.largeCourt : ''}`}
-      viewBox="0 0 940 500"
-      role="img"
-      aria-labelledby="court-title court-description"
-    >
-      <title id="court-title">{player.name}</title>
-      <desc id="court-description">{description}</desc>
-      <rect className={styles.courtSurface} x="8" y="8" width="924" height="484" rx="10" />
-      <line className={styles.courtLine} x1="470" y1="8" x2="470" y2="492" />
-      <circle className={styles.courtLine} cx="470" cy="250" r="70" />
-      <rect className={styles.courtLine} x="8" y="145" width="160" height="210" />
-      <rect className={styles.courtLine} x="772" y="145" width="160" height="210" />
-      <circle className={styles.courtLine} cx="168" cy="250" r="22" />
-      <circle className={styles.courtLine} cx="772" cy="250" r="22" />
-      <path className={styles.courtLine} d="M 168 95 A 155 155 0 0 1 168 405" />
-      <path className={styles.courtLine} d="M 772 95 A 155 155 0 0 0 772 405" />
-      {cells.map((cell) => (
-        <circle
-          key={`${cell.x}-${cell.y}`}
-          className={styles.heatCell}
-          cx={cell.x}
-          cy={cell.y}
-          r="36"
-          opacity={0.12 + cell.intensity * 0.64}
-        />
-      ))}
-    </svg>
+    <div className={styles.courtHeatmapWrap}>
+      <svg
+        className={`${styles.court} ${large ? styles.largeCourt : ''}`}
+        viewBox="0 0 940 500"
+        role="img"
+        aria-labelledby="court-title court-description"
+      >
+        <title id="court-title">{player.name}</title>
+        <desc id="court-description">{description}</desc>
+        <defs>
+          <clipPath id={clipId}>
+            <rect x="14" y="14" width="912" height="472" rx="10" />
+          </clipPath>
+          <filter id={blurId} x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="20" />
+          </filter>
+          <radialGradient id={coolGradId}>
+            <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.42" />
+            <stop offset="65%" stopColor="#fbbf24" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#fbbf24" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={warmGradId}>
+            <stop offset="0%" stopColor="#f97316" stopOpacity="0.65" />
+            <stop offset="55%" stopColor="#fb923c" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="#fbbf24" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={hotGradId}>
+            <stop offset="0%" stopColor="#dc2626" stopOpacity="0.88" />
+            <stop offset="45%" stopColor="#ea580c" stopOpacity="0.58" />
+            <stop offset="80%" stopColor="#f59e0b" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#fbbf24" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        <rect className={styles.courtSurface} x="14" y="14" width="912" height="472" rx="10" />
+
+        {showHeat ? (
+          <g clipPath={`url(#${clipId})`} filter={`url(#${blurId})`}>
+            {cells.map((cell) => {
+              const gradId = cell.intensity >= 0.65 ? hotGradId : cell.intensity >= 0.3 ? warmGradId : coolGradId;
+              const radius = 44 + cell.intensity * 30;
+              return (
+                <circle
+                  key={`${cell.x}-${cell.y}`}
+                  cx={cell.x}
+                  cy={cell.y}
+                  r={radius}
+                  fill={`url(#${gradId})`}
+                  opacity={0.35 + cell.intensity * 0.65}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        <g className={styles.courtLinesGroup} pointerEvents="none">
+          <rect className={styles.courtBoundary} x="14" y="14" width="912" height="472" rx="10" />
+          <line className={styles.courtLine} x1="470" y1="14" x2="470" y2="486" />
+          <circle className={styles.courtLine} cx="470" cy="250" r="62" />
+          <circle className={styles.courtLine} cx="470" cy="250" r="20" />
+          <rect className={styles.courtPaint} x="14" y="170" width="186" height="160" />
+          <rect className={styles.courtPaint} x="740" y="170" width="186" height="160" />
+          <circle className={styles.courtLine} cx="200" cy="250" r="58" />
+          <circle className={styles.courtLine} cx="740" cy="250" r="58" />
+          <path className={styles.courtLine} d="M 14 42 H 138 A 232 232 0 0 1 138 458 H 14" />
+          <path className={styles.courtLine} d="M 926 42 H 802 A 232 232 0 0 0 802 458 H 926" />
+          <line className={styles.courtBackboard} x1="44" y1="222" x2="44" y2="278" />
+          <line className={styles.courtBackboard} x1="896" y1="222" x2="896" y2="278" />
+          <circle className={styles.courtRim} cx="56" cy="250" r="9" />
+          <circle className={styles.courtRim} cx="884" cy="250" r="9" />
+        </g>
+
+        {showShots ? (
+          <g>
+            {shots.map((shot) =>
+              shot.made ? (
+                <g key={`shot-${shot.sequence}`} className={styles.shotMadeMarker}>
+                  <title>{t('match_stats.heatmap_shot_made_title', { value: shot.shotValue })}</title>
+                  <circle cx={shot.x} cy={shot.y} r={shot.shotValue === 3 ? 9 : 7.5} />
+                </g>
+              ) : (
+                <g key={`shot-${shot.sequence}`} className={styles.shotMissedMarker}>
+                  <title>{t('match_stats.heatmap_shot_missed_title', { value: shot.shotValue })}</title>
+                  <circle cx={shot.x} cy={shot.y} r={8.5} className={styles.shotMissedBg} />
+                  <line x1={shot.x - 4.5} y1={shot.y - 4.5} x2={shot.x + 4.5} y2={shot.y + 4.5} />
+                  <line x1={shot.x + 4.5} y1={shot.y - 4.5} x2={shot.x - 4.5} y2={shot.y + 4.5} />
+                </g>
+              ),
+            )}
+          </g>
+        ) : null}
+      </svg>
+
+      <div className={styles.heatmapLegendBar}>
+        {showHeat ? (
+          <div className={styles.thermalLegend}>
+            <span>{t('match_stats.heatmap_low')}</span>
+            <span className={styles.thermalGradient} aria-hidden="true" />
+            <span>{t('match_stats.heatmap_high')}</span>
+          </div>
+        ) : null}
+        {showShots ? (
+          <div className={styles.shotLegend}>
+            <span className={styles.shotLegendItem}>
+              <span className={styles.shotLegendMadeDot} aria-hidden="true" />
+              {t('match_stats.heatmap_made')} ({shots.filter((shot) => shot.made).length})
+            </span>
+            <span className={styles.shotLegendItem}>
+              <span className={styles.shotLegendMissedMark} aria-hidden="true">
+                ×
+              </span>
+              {t('match_stats.heatmap_missed')} ({shots.filter((shot) => !shot.made).length})
+            </span>
+          </div>
+        ) : null}
+        <span className={styles.attackDirectionBadge}>
+          {t(player.side === 'home' ? 'match_stats.heatmap_attacks_right' : 'match_stats.heatmap_attacks_left')}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -719,6 +834,7 @@ function PassingNetworkChart({
 
 export default function MatchStats() {
   const { matchId = '' } = useParams();
+  const navigate = useNavigate();
   const { t, locale } = useTranslation();
   const activeSession = useSessionStore(
     (state) => state.recentSessions.find((session) => session.sessionHash === state.activeSessionHash) ?? null,
@@ -745,6 +861,10 @@ export default function MatchStats() {
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'players' | 'heatmaps'>('overview');
   const [showHeatmap, setShowHeatmap] = useState(false);
+  const [heatmapMode, setHeatmapMode] = useState<HeatmapLayerMode>('both');
+  const [teamFilter, setTeamFilter] = useState<'all' | 'home' | 'away'>('all');
+  const [sortKey, setSortKey] = useState<BoxScoreSortKey>('points');
+  const [sortDirection, setSortDirection] = useState<'desc' | 'asc'>('desc');
   const selectedPlayerStats =
     stats?.players.find((row) => row.player.playerId === selectedPlayerId) ?? stats?.players[0] ?? null;
   const homeTeam = simulation?.teams.home;
@@ -827,9 +947,116 @@ export default function MatchStats() {
 
   const selectedPlayer = selectedPlayerStats?.player;
   const selectedPlayerTeam = selectedPlayer ? (selectedPlayer.teamId === homeTeam.teamId ? homeTeam : awayTeam) : null;
+  const homeWon = simulation.summary.winnerTeamId === homeTeam.teamId;
+  const awayWon = simulation.summary.winnerTeamId === awayTeam.teamId;
+
+  const toggleSort = (key: BoxScoreSortKey) => {
+    if (sortKey === key) {
+      setSortDirection((dir) => (dir === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortKey(key);
+      setSortDirection('desc');
+    }
+  };
+
+  const sortValue = (row: PlayerMatchStats, key: BoxScoreSortKey): number => {
+    if (key === 'fgPct') return row.fieldGoalsAttempted ? row.fieldGoalsMade / row.fieldGoalsAttempted : -1;
+    if (key === 'threePct') return row.threePointersAttempted ? row.threePointersMade / row.threePointersAttempted : -1;
+    return row[key];
+  };
+
+  const filteredBoxScoreRows = stats.players
+    .filter((row) => teamFilter === 'all' || row.player.side === teamFilter)
+    .sort((left, right) => {
+      const diff = sortValue(right, sortKey) - sortValue(left, sortKey);
+      const signed = sortDirection === 'desc' ? diff : -diff;
+      return signed || right.points - left.points || left.player.name.localeCompare(right.player.name);
+    });
+
+  const maxPoints = Math.max(1, ...filteredBoxScoreRows.map((row) => row.points));
+  const maxRebounds = Math.max(1, ...filteredBoxScoreRows.map((row) => row.rebounds));
+  const maxAssists = Math.max(1, ...filteredBoxScoreRows.map((row) => row.assists));
+  const maxSteals = Math.max(1, ...filteredBoxScoreRows.map((row) => row.steals));
+  const filteredTeamStats = teamFilter === 'home' ? homeStats : teamFilter === 'away' ? awayStats : null;
+  const filteredTeamSteals = filteredBoxScoreRows.reduce((sum, row) => sum + row.steals, 0);
+  const filteredTeamAssists = filteredBoxScoreRows.reduce((sum, row) => sum + row.assists, 0);
+
+  const openPlayerHeatmap = (playerId: string) => {
+    setSelectedPlayerId(playerId);
+    setShowHeatmap(true);
+    setActiveTab('heatmaps');
+  };
+
+  const sortableColumns: { key: BoxScoreSortKey; label: string }[] = [
+    { key: 'points', label: t('match_stats.points') },
+    { key: 'fgPct', label: t('match_stats.field_goals') },
+    { key: 'threePct', label: t('match_stats.three_pointers') },
+    { key: 'rebounds', label: t('match_stats.rebounds') },
+    { key: 'assists', label: t('match_stats.assists') },
+    { key: 'steals', label: t('match_stats.steals') },
+    { key: 'passesCompleted', label: t('match_stats.passes_completed') },
+    { key: 'turnovers', label: t('match_stats.turnovers') },
+    { key: 'fouls', label: t('match_stats.fouls') },
+  ];
 
   return (
     <main className={styles.page}>
+      <header className={styles.matchHeader}>
+        <div className={styles.matchHeaderActions}>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<ArrowLeft size={14} aria-hidden="true" />}
+            onClick={() => navigate('/bracket-tree')}
+          >
+            {t('match_stats.back_to_bracket')}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<Play size={14} aria-hidden="true" />}
+            onClick={() => navigate(`/matches/${matchId}`)}
+          >
+            {t('match_stats.watch_replay')}
+          </Button>
+        </div>
+        <div className={styles.matchScoreStrip}>
+          <div
+            className={`${styles.matchHeaderTeam} ${styles.matchHeaderHome} ${homeWon ? styles.matchHeaderWinner : ''}`}
+          >
+            <NbaImage
+              kind="team"
+              nbaId={homeTeam.nbaTeamId}
+              alt={`${homeTeam.name} logo`}
+              fallback={homeTeam.abbreviation}
+              className={styles.matchHeaderLogo}
+            />
+            <span className={styles.matchHeaderTeamName}>{homeTeam.name}</span>
+            <strong className={styles.matchHeaderScore}>{simulation.summary.homeScore}</strong>
+          </div>
+          <span className={styles.matchHeaderBadge}>
+            {t(
+              simulation.simulation.overtimeIterations > 0
+                ? 'match_broadcast.victory.eyebrow_ot'
+                : 'match_broadcast.victory.eyebrow',
+            )}
+          </span>
+          <div
+            className={`${styles.matchHeaderTeam} ${styles.matchHeaderAway} ${awayWon ? styles.matchHeaderWinner : ''}`}
+          >
+            <strong className={styles.matchHeaderScore}>{simulation.summary.awayScore}</strong>
+            <span className={styles.matchHeaderTeamName}>{awayTeam.name}</span>
+            <NbaImage
+              kind="team"
+              nbaId={awayTeam.nbaTeamId}
+              alt={`${awayTeam.name} logo`}
+              fallback={awayTeam.abbreviation}
+              className={styles.matchHeaderLogo}
+            />
+          </div>
+        </div>
+      </header>
+
       <div className={styles.statsTabs} role="tablist" aria-label={t('match_stats.label')}>
         {[
           { value: 'overview' as const, label: t('match_stats.tab_overview') },
@@ -932,48 +1159,181 @@ export default function MatchStats() {
         hidden={activeTab !== 'players'}
       >
         {activeTab === 'players' ? (
-          <div className={styles.playerTableWrap}>
-            <table className={styles.playerTable}>
-              <thead>
-                <tr>
-                  <th scope="col">{t('match_stats.player')}</th>
-                  <th scope="col">{t('match_stats.team')}</th>
-                  <th scope="col">{t('match_stats.points')}</th>
-                  <th scope="col">{t('match_stats.field_goals')}</th>
-                  <th scope="col">{t('match_stats.three_pointers')}</th>
-                  <th scope="col">{t('match_stats.rebounds')}</th>
-                  <th scope="col">{t('match_stats.assists')}</th>
-                  <th scope="col">{t('match_stats.steals')}</th>
-                  <th scope="col">{t('match_stats.passes_completed')}</th>
-                  <th scope="col">{t('match_stats.turnovers')}</th>
-                  <th scope="col">{t('match_stats.fouls')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.players.map((row) => (
-                  <tr key={row.player.playerId}>
-                    <td data-label={t('match_stats.player')}>{row.player.name}</td>
-                    <td data-label={t('match_stats.team')}>
-                      {row.player.side === 'home' ? homeTeam.abbreviation : awayTeam.abbreviation}
-                    </td>
-                    <td data-label={t('match_stats.points')}>{row.points}</td>
-                    <td data-label={t('match_stats.field_goals')}>
-                      {fieldGoalLine(row.fieldGoalsMade, row.fieldGoalsAttempted, locale)}
-                    </td>
-                    <td data-label={t('match_stats.three_pointers')}>
-                      {fieldGoalLine(row.threePointersMade, row.threePointersAttempted, locale)}
-                    </td>
-                    <td data-label={t('match_stats.rebounds')}>{row.rebounds}</td>
-                    <td data-label={t('match_stats.assists')}>{row.assists}</td>
-                    <td data-label={t('match_stats.steals')}>{row.steals}</td>
-                    <td data-label={t('match_stats.passes_completed')}>{row.passesCompleted}</td>
-                    <td data-label={t('match_stats.turnovers')}>{row.turnovers}</td>
-                    <td data-label={t('match_stats.fouls')}>{row.fouls}</td>
-                  </tr>
+          <Card className={styles.boxScoreCard}>
+            <div className={styles.boxScoreToolbar}>
+              <div className={styles.teamFilterGroup} role="group" aria-label={t('match_stats.team')}>
+                {[
+                  { value: 'all' as const, label: t('match_stats.filter_all_teams') },
+                  { value: 'home' as const, label: homeTeam.name },
+                  { value: 'away' as const, label: awayTeam.name },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`${styles.filterPill} ${teamFilter === option.value ? styles.filterPillActive : ''}`}
+                    aria-pressed={teamFilter === option.value}
+                    onClick={() => setTeamFilter(option.value)}
+                  >
+                    {option.label}
+                  </button>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+              <span className={styles.boxScoreHint}>{t('match_stats.click_player_heatmap')}</span>
+            </div>
+            <div className={styles.playerTableWrap}>
+              <table className={styles.playerTable}>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('match_stats.player')}</th>
+                    {sortableColumns.map((column) => {
+                      const active = sortKey === column.key;
+                      return (
+                        <th key={column.key} scope="col" className={styles.numericCol}>
+                          <button
+                            type="button"
+                            className={`${styles.sortButton} ${active ? styles.sortButtonActive : ''}`}
+                            onClick={() => toggleSort(column.key)}
+                          >
+                            <span>{column.label}</span>
+                            {active ? (
+                              sortDirection === 'desc' ? (
+                                <ArrowDown size={12} aria-hidden="true" />
+                              ) : (
+                                <ArrowUp size={12} aria-hidden="true" />
+                              )
+                            ) : null}
+                          </button>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredBoxScoreRows.map((row) => (
+                    <tr
+                      key={row.player.playerId}
+                      className={styles.clickableRow}
+                      onClick={() => openPlayerHeatmap(row.player.playerId)}
+                    >
+                      <td data-label={t('match_stats.player')}>
+                        <div className={styles.tablePlayerCell}>
+                          <NbaImage
+                            kind="player"
+                            nbaId={row.player.nbaPlayerId}
+                            alt=""
+                            fallback={row.player.name}
+                            className={styles.tablePlayerAvatar}
+                          />
+                          <div className={styles.tablePlayerMeta}>
+                            <strong>{row.player.name}</strong>
+                            <span className={styles.tablePlayerSub}>
+                              <span
+                                className={`${styles.teamChip} ${
+                                  row.player.side === 'home' ? styles.teamChipHome : styles.teamChipAway
+                                }`}
+                              >
+                                {row.player.side === 'home' ? homeTeam.abbreviation : awayTeam.abbreviation}
+                              </span>
+                              <span>{row.player.position}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td
+                        className={`${styles.numericCol} ${styles.pointsCell} ${row.points === maxPoints ? styles.statLeader : ''}`}
+                        data-label={t('match_stats.points')}
+                      >
+                        {row.points}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.field_goals')}>
+                        {fieldGoalLine(row.fieldGoalsMade, row.fieldGoalsAttempted, locale)}
+                      </td>
+                      <td
+                        className={`${styles.numericCol} ${row.threePointersAttempted === 0 ? styles.statMuted : ''}`}
+                        data-label={t('match_stats.three_pointers')}
+                      >
+                        {fieldGoalLine(row.threePointersMade, row.threePointersAttempted, locale)}
+                      </td>
+                      <td
+                        className={`${styles.numericCol} ${row.rebounds === maxRebounds ? styles.statLeader : ''} ${row.rebounds === 0 ? styles.statMuted : ''}`}
+                        data-label={t('match_stats.rebounds')}
+                      >
+                        {row.rebounds}
+                      </td>
+                      <td
+                        className={`${styles.numericCol} ${row.assists === maxAssists ? styles.statLeader : ''} ${row.assists === 0 ? styles.statMuted : ''}`}
+                        data-label={t('match_stats.assists')}
+                      >
+                        {row.assists}
+                      </td>
+                      <td
+                        className={`${styles.numericCol} ${row.steals === maxSteals ? styles.statLeader : ''} ${row.steals === 0 ? styles.statMuted : ''}`}
+                        data-label={t('match_stats.steals')}
+                      >
+                        {row.steals}
+                      </td>
+                      <td
+                        className={`${styles.numericCol} ${row.passesCompleted === 0 ? styles.statMuted : ''}`}
+                        data-label={t('match_stats.passes_completed')}
+                      >
+                        {row.passesCompleted}
+                      </td>
+                      <td
+                        className={`${styles.numericCol} ${row.turnovers === 0 ? styles.statMuted : ''}`}
+                        data-label={t('match_stats.turnovers')}
+                      >
+                        {row.turnovers}
+                      </td>
+                      <td
+                        className={`${styles.numericCol} ${row.fouls === 0 ? styles.statMuted : ''}`}
+                        data-label={t('match_stats.fouls')}
+                      >
+                        {row.fouls}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                {filteredTeamStats ? (
+                  <tfoot>
+                    <tr className={styles.totalsRow}>
+                      <td data-label={t('match_stats.team')}>{t('match_stats.team_totals')}</td>
+                      <td className={styles.numericCol} data-label={t('match_stats.points')}>
+                        {filteredTeamStats.points}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.field_goals')}>
+                        {fieldGoalLine(filteredTeamStats.fieldGoalsMade, filteredTeamStats.fieldGoalsAttempted, locale)}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.three_pointers')}>
+                        {fieldGoalLine(
+                          filteredTeamStats.threePointersMade,
+                          filteredTeamStats.threePointersAttempted,
+                          locale,
+                        )}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.rebounds')}>
+                        {filteredTeamStats.rebounds}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.assists')}>
+                        {filteredTeamAssists}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.steals')}>
+                        {filteredTeamSteals}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.passes_completed')}>
+                        {filteredTeamStats.passesCompleted}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.turnovers')}>
+                        {filteredTeamStats.turnovers}
+                      </td>
+                      <td className={styles.numericCol} data-label={t('match_stats.fouls')}>
+                        {filteredTeamStats.fouls}
+                      </td>
+                    </tr>
+                  </tfoot>
+                ) : null}
+              </table>
+            </div>
+          </Card>
         ) : null}
       </section>
 
@@ -988,15 +1348,39 @@ export default function MatchStats() {
         {activeTab === 'heatmaps' ? (
           showHeatmap && selectedPlayerStats && selectedPlayer && selectedPlayerTeam ? (
             <Card className={styles.heatmapContainer}>
+              <div className={styles.playerSwitcherStrip}>
+                <Button variant="outline" size="sm" onClick={() => setShowHeatmap(false)}>
+                  {t('match_stats.back_to_lineups')}
+                </Button>
+                <div className={styles.playerSwitcherList}>
+                  {stats.players.map((row) => (
+                    <button
+                      key={row.player.playerId}
+                      type="button"
+                      className={`${styles.playerSwitchPill} ${
+                        row.player.playerId === selectedPlayer.playerId ? styles.playerSwitchPillActive : ''
+                      } ${row.player.side === 'home' ? styles.playerSwitchHome : styles.playerSwitchAway}`}
+                      onClick={() => setSelectedPlayerId(row.player.playerId)}
+                    >
+                      <NbaImage
+                        kind="player"
+                        nbaId={row.player.nbaPlayerId}
+                        alt=""
+                        fallback={row.player.name}
+                        className={styles.playerSwitchAvatar}
+                      />
+                      <span>{row.player.name.split(/\s+/).slice(-1)[0]}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className={styles.heatmapLayout}>
                 <aside
                   className={`${styles.playerDetails} ${
                     selectedPlayer.side === 'home' ? styles.homePlayerDetails : styles.awayPlayerDetails
                   }`}
                 >
-                  <Button variant="outline" onClick={() => setShowHeatmap(false)}>
-                    {t('match_stats.back_to_lineups')}
-                  </Button>
                   <NbaImage
                     kind="player"
                     nbaId={selectedPlayer.nbaPlayerId}
@@ -1035,6 +1419,16 @@ export default function MatchStats() {
                       <span>{t('match_stats.field_goals')}</span>
                     </div>
                     <div>
+                      <strong>
+                        {fieldGoalLine(
+                          selectedPlayerStats.threePointersMade,
+                          selectedPlayerStats.threePointersAttempted,
+                          locale,
+                        )}
+                      </strong>
+                      <span>{t('match_stats.three_pointers')}</span>
+                    </div>
+                    <div>
                       <strong>{selectedPlayerStats.rebounds}</strong>
                       <span>{t('match_stats.rebounds')}</span>
                     </div>
@@ -1062,11 +1456,32 @@ export default function MatchStats() {
                       <h2>{t('match_stats.player_activity')}</h2>
                       <p>{t('match_stats.heatmap_note')}</p>
                     </div>
+                    <div className={styles.heatmapModeGroup} role="group">
+                      {(
+                        [
+                          ['both', 'match_stats.heatmap_mode_both'],
+                          ['heat', 'match_stats.heatmap_mode_heat'],
+                          ['shots', 'match_stats.heatmap_mode_shots'],
+                        ] as const
+                      ).map(([modeValue, labelKey]) => (
+                        <button
+                          key={modeValue}
+                          type="button"
+                          className={`${styles.filterPill} ${heatmapMode === modeValue ? styles.filterPillActive : ''}`}
+                          aria-pressed={heatmapMode === modeValue}
+                          onClick={() => setHeatmapMode(modeValue)}
+                        >
+                          {t(labelKey)}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <CourtHeatmap
-                    frames={simulation.frames}
+                    simulation={simulation}
                     player={selectedPlayer}
                     description={t('match_stats.heatmap_description')}
+                    mode={heatmapMode}
+                    t={t}
                     large
                   />
                 </section>

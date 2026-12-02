@@ -23,6 +23,8 @@ from app.engine.grid import (
     ON_BALL_STEAL_MAX_DIST,
     PASS_INTERCEPT_MAX_DIST,
     REBOUND_MAX_CELLS,
+    RIM_A,
+    RIM_B,
     CourtPosition,
     Direction,
     distance_to_hoop_ft,
@@ -190,9 +192,8 @@ def test_on_ball_steal_impossible_when_no_defender_nearby():
     home, away = _make_teams(
         def_attrs_list=[_attributes(steal_rate=0.07, foul_rate=0.05) for _ in range(5)]
     )
-    _place(home, [(4, 2), (4, 3), (4, 1), (5, 1), (3, 3)])
-    # Every defender >= 2.5 cells from the handler at (4,2).
-    _place(away, [(0, 0), (0, 4), (9, 0), (9, 4), (0, 2)])
+    _place(home, [(7, 3), (7, 5), (7, 1), (8, 1), (5, 5)])
+    _place(away, [(0, 0), (0, 6), (14, 0), (14, 6), (0, 3)])
     handler = _handler(home)
     assert (
         min(
@@ -211,13 +212,30 @@ def test_on_ball_steal_impossible_when_no_defender_nearby():
         assert "FOUL_DRAWN" not in outcomes
 
 
+def test_on_ball_steal_impossible_when_defender_only_diagonal():
+    home, away = _make_teams(
+        def_attrs_list=[_attributes(steal_rate=0.10, foul_rate=0.08) for _ in range(5)]
+    )
+    _place(home, [(7, 3), (7, 5), (7, 1), (8, 1), (5, 5)])
+    # Closest defender sits diagonally at (8, 4) -> distance sqrt(2) ≈ 1.414 > 1.05.
+    _place(away, [(8, 4), (0, 0), (0, 6), (14, 0), (14, 6)])
+    handler = _handler(home)
+    for direction_e in (Direction.N, Direction.IDLE):
+        outcomes = {
+            resolve_move_outcome(handler, away, direction_e, random.Random(s))[0]
+            for s in range(200)
+        }
+        assert "STRIPPED" not in outcomes
+        assert "FOUL_DRAWN" not in outcomes
+
+
 def test_on_ball_steal_always_credits_adjacent_defender():
     home, away = _make_teams(
         def_attrs_list=[_attributes(steal_rate=0.07, foul_rate=0.05) for _ in range(5)]
     )
-    _place(home, [(4, 2), (4, 3), (4, 1), (5, 1), (3, 3)])
+    _place(home, [(7, 3), (7, 5), (7, 1), (8, 1), (5, 5)])
     # One defender directly adjacent (distance 1.0), the rest far away.
-    _place(away, [(4, 3), (0, 0), (0, 4), (9, 0), (9, 4)])
+    _place(away, [(7, 4), (0, 0), (0, 6), (14, 0), (14, 6)])
     handler = _handler(home)
     adjacent = away.players["a0"]
     assert any(
@@ -233,16 +251,14 @@ def test_on_ball_steal_always_credits_adjacent_defender():
         _, who = resolve_move_outcome(handler, away, Direction.IDLE, random.Random(s))
         if who is not None:
             creditors.add(who.player_id)
-    assert creditors  # at least some strips/fouls triggered
+    assert creditors
     assert creditors <= {adjacent.player_id}
 
 
 def test_pass_interception_requires_defender_near_passing_lane():
     home, away = _make_teams()
-    # Handler at (1,2), receiver at (6,2): long horizontal lane.
-    _place(home, [(1, 2), (6, 2), (4, 4), (4, 0), (4, 2)])
-    # All defenders far from the lane (y=0/4 corners, x far from segment).
-    _place(away, [(0, 0), (0, 4), (9, 0), (9, 4), (4, 4)])
+    _place(home, [(2, 3), (9, 3), (6, 6), (6, 0), (5, 3)])
+    _place(away, [(0, 0), (0, 6), (14, 0), (14, 6), (6, 6)])
     passer = home.players["h0"]
     receiver = home.players["h1"]
     assert all(
@@ -257,9 +273,9 @@ def test_pass_interception_requires_defender_near_passing_lane():
 
 def test_pass_interception_credits_only_lane_defender():
     home, away = _make_teams()
-    _place(home, [(1, 2), (6, 2), (4, 4), (4, 0), (4, 2)])
-    # Defender a0 sits exactly on the lane; the rest are far.
-    _place(away, [(4, 2), (0, 0), (0, 4), (9, 0), (9, 4)])
+    _place(home, [(2, 3), (9, 3), (6, 6), (6, 0), (5, 5)])
+    # Defender a0 sits directly on the pass lane; the rest are far.
+    _place(away, [(6, 3), (0, 0), (0, 6), (14, 0), (14, 6)])
     passer = home.players["h0"]
     receiver = home.players["h1"]
     lane = away.players["a0"]
@@ -277,14 +293,48 @@ def test_pass_interception_credits_only_lane_defender():
     assert interceptors <= {lane.player_id}
 
 
+def test_pass_through_defender_has_high_interception_rate():
+    home, away = _make_teams()
+    _place(home, [(2, 3), (10, 3), (6, 6), (6, 0), (5, 5)])
+    # Defender directly on the pass line between passer and receiver.
+    _place(away, [(6, 3), (0, 0), (0, 6), (14, 0), (14, 6)])
+    passer = home.players["h0"]
+    receiver = home.players["h1"]
+    direct_intercepts = sum(
+        not resolve_pass_outcome(passer, receiver, away, random.Random(s))[0]
+        for s in range(500)
+    )
+
+    # Now move that defender 1 cell off the pass line.
+    _place(away, [(6, 4), (0, 0), (0, 6), (14, 0), (14, 6)])
+    off_lane_intercepts = sum(
+        not resolve_pass_outcome(passer, receiver, away, random.Random(s))[0]
+        for s in range(500)
+    )
+
+    assert direct_intercepts / 500.0 >= 0.45
+    assert direct_intercepts > off_lane_intercepts * 2
+
+
+def test_defender_behind_passer_cannot_intercept_forward_pass():
+    home, away = _make_teams()
+    _place(home, [(4, 3), (10, 3), (6, 6), (6, 0), (5, 5)])
+    # Defender stands directly behind the passer at (3, 3) (t == 0.0).
+    _place(away, [(3, 3), (0, 0), (0, 6), (14, 0), (14, 6)])
+    passer = home.players["h0"]
+    receiver = home.players["h1"]
+    for s in range(200):
+        success, _ = resolve_pass_outcome(passer, receiver, away, random.Random(s))
+        assert success is True
+
+
 # --- Phase 2: shot selection & accuracy ---------------------------------------
 
 
 def test_no_non_buzzer_shots_from_backcourt():
     home, away = _make_teams()
-    # Handler in the backcourt attacking right => very far from right hoop.
-    _place(home, [(1, 2), (4, 2), (4, 4), (4, 0), (3, 3)])
-    _place(away, [(6, 2), (6, 3), (6, 1), (7, 3), (7, 1)])
+    _place(home, [(2, 3), (6, 3), (6, 6), (6, 0), (5, 5)])
+    _place(away, [(9, 3), (9, 5), (9, 1), (11, 4), (11, 2)])
     state = _state(home, away)
     handler = _handler(home)
     assert distance_to_hoop_ft(handler.court_pos, True) > 31.0
@@ -292,7 +342,6 @@ def test_no_non_buzzer_shots_from_backcourt():
     actions = [decide_handler_action(state, random.Random(s)) for s in range(1000)]
     assert "SHOOT" not in actions
 
-    # Buzzer-beater forces a heave regardless of distance.
     state.clock.shot_clock_remaining = 1.5
     assert all(
         decide_handler_action(state, random.Random(s)) == "SHOOT" for s in range(50)
@@ -301,8 +350,8 @@ def test_no_non_buzzer_shots_from_backcourt():
 
 def test_deep_heaves_have_low_make_rate():
     home, away = _make_teams(off_attrs=_attributes(three_pt_pct=0.4, two_pt_pct=0.55))
-    _place(home, [(1, 2), (4, 2), (4, 4), (4, 0), (3, 3)])
-    _place(away, [(6, 2), (6, 3), (6, 1), (7, 3), (7, 1)])
+    _place(home, [(2, 3), (6, 3), (6, 6), (6, 0), (5, 5)])
+    _place(away, [(9, 3), (9, 5), (9, 1), (11, 4), (11, 2)])
     state = _state(home, away)
     shooter = _handler(home)
     assert distance_to_hoop_ft(shooter.court_pos, True) > 60.0
@@ -314,21 +363,21 @@ def test_deep_heaves_have_low_make_rate():
 
 
 def test_is_three_pointer_matches_rendered_arc_including_corners():
-    # Home attacks right (rim at 88.75, 25 ft).
-    assert not is_three_pointer(CourtPosition(8, 2), True)  # paint / block
-    assert not is_three_pointer(CourtPosition(7, 2), True)  # midrange
-    assert not is_three_pointer(CourtPosition(7, 1), True)  # elbow
-    assert is_three_pointer(CourtPosition(8, 0), True)  # corner
-    assert is_three_pointer(CourtPosition(9, 4), True)  # opposite corner
-    assert is_three_pointer(CourtPosition(6, 2), True)  # top of key
-    assert is_three_pointer(CourtPosition(6, 1), True)  # wing
+    # Home attacks right (rim at 88.75, 25 ft) on 15x7 grid.
+    assert not is_three_pointer(CourtPosition(13, 3), True)  # paint / rim
+    assert not is_three_pointer(CourtPosition(11, 3), True)  # midrange
+    assert not is_three_pointer(CourtPosition(11, 2), True)  # elbow
+    assert is_three_pointer(CourtPosition(13, 0), True)  # corner
+    assert is_three_pointer(CourtPosition(14, 6), True)  # opposite corner
+    assert is_three_pointer(CourtPosition(9, 3), True)  # top of key
+    assert is_three_pointer(CourtPosition(10, 1), True)  # wing
     # Away attacks left (rim at 5.25, 25 ft) -> mirror.
-    assert not is_three_pointer(CourtPosition(1, 2), False)
-    assert not is_three_pointer(CourtPosition(2, 2), False)
-    assert not is_three_pointer(CourtPosition(2, 1), False)
+    assert not is_three_pointer(CourtPosition(1, 3), False)
+    assert not is_three_pointer(CourtPosition(3, 3), False)
+    assert not is_three_pointer(CourtPosition(3, 2), False)
     assert is_three_pointer(CourtPosition(1, 0), False)
-    assert is_three_pointer(CourtPosition(0, 4), False)
-    assert is_three_pointer(CourtPosition(3, 2), False)
+    assert is_three_pointer(CourtPosition(0, 6), False)
+    assert is_three_pointer(CourtPosition(5, 3), False)
 
 
 # --- Phase 2: rebounding ------------------------------------------------------
@@ -336,10 +385,9 @@ def test_is_three_pointer_matches_rendered_arc_including_corners():
 
 def test_rebound_always_goes_to_rim_proximity_player():
     home, away = _make_teams()
-    # Two players near the attacked rim; the other 8 far away.
     state = _state(home, away)
-    _place(home, [(8, 2), (8, 1), (0, 4), (0, 0), (3, 4)])
-    _place(away, [(7, 2), (0, 4), (5, 4), (5, 0), (3, 0)])
+    _place(home, [(13, 3), (12, 2), (0, 6), (0, 0), (4, 6)])
+    _place(away, [(12, 3), (0, 6), (6, 6), (6, 0), (4, 0)])
     near = {"h0", "h1", "a0"}
     for _ in range(200):
         rebounder, _ = resolve_rebound(state, random.Random(_))
@@ -349,10 +397,8 @@ def test_rebound_always_goes_to_rim_proximity_player():
 def test_rebound_respects_rebound_rate_direction():
     home, away = _make_teams()
     state = _state(home, away)
-    # All ten within rebound zone of rim B (home attacks right).
-    _place(home, [(8, 2), (8, 1), (8, 3), (7, 2), (7, 3)])
-    _place(away, [(8, 2), (8, 1), (8, 3), (7, 2), (7, 3)])
-    # Make away defender a0 a dominant rebounder.
+    _place(home, [(13, 3), (13, 2), (13, 4), (12, 3), (12, 4)])
+    _place(away, [(13, 3), (13, 2), (13, 4), (12, 3), (12, 4)])
     away.players["a0"].attributes.rebound_rate = 0.30
     away.players["a1"].attributes.rebound_rate = 0.02
 
@@ -424,7 +470,12 @@ def test_full_simulation_spatial_distributions():
                 three += 1
         elif e.type == "rebound":
             x, y = pp[e.player_id]
-            reb_dists.append(min(math.hypot(x - 9, y - 2), math.hypot(x - 0, y - 2)))
+            reb_dists.append(
+                min(
+                    math.hypot(x - RIM_B[0], y - RIM_B[1]),
+                    math.hypot(x - RIM_A[0], y - RIM_A[1]),
+                )
+            )
             if e.data["reboundType"] == "offensive":
                 oreb += 1
             else:
@@ -449,9 +500,8 @@ def test_full_simulation_spatial_distributions():
 def test_on_court_rebounder_within_max_cells():
     home, away = _make_teams()
     state = _state(home, away)
-    _place(home, [(8, 2), (8, 1), (8, 3), (7, 2), (7, 3)])
-    _place(away, [(8, 2), (8, 1), (8, 3), (7, 2), (7, 3)])
+    _place(home, [(13, 3), (13, 2), (13, 4), (12, 3), (12, 4)])
+    _place(away, [(13, 3), (13, 2), (13, 4), (12, 3), (12, 4)])
     for s in range(300):
         rebounder, _ = resolve_rebound(state, random.Random(s))
-        # Attacked rim is RIM_B (9,2) for home.
-        assert rebounder.court_pos.distance_to((9, 2)) <= REBOUND_MAX_CELLS
+        assert rebounder.court_pos.distance_to(RIM_B) <= REBOUND_MAX_CELLS

@@ -9,7 +9,7 @@
   stroke-width: 3;
   transform-box: fill-box;
   transform-origin: center;
-  animation: shockwave 620ms ease-out var(--impact-delay, 0ms) both;
+  animation: shockwave 820ms ease-out var(--impact-delay, 0ms) both;
 }
 
 .shockwaveOuter {
@@ -18,7 +18,7 @@
 
 .shockwaveInner {
   stroke-width: 2;
-  animation-delay: calc(var(--impact-delay, 0ms) + 90ms);
+  animation-delay: calc(var(--impact-delay, 0ms) + 120ms);
 }
 
 .softPulse {
@@ -28,13 +28,13 @@
   opacity: 0;
   transform-box: fill-box;
   transform-origin: center;
-  animation: softPulse 820ms ease-out var(--impact-delay, 0ms) both;
+  animation: softPulse 1020ms ease-out var(--impact-delay, 0ms) both;
 }
 
 .prestigeGlow {
   fill: color-mix(in srgb, var(--color-effect-score-3pt) 24%, transparent);
   opacity: 0;
-  animation: prestigeGlow 760ms ease-out var(--impact-delay, 0ms) both;
+  animation: prestigeGlow 980ms ease-out var(--impact-delay, 0ms) both;
 }
 
 .spark {
@@ -42,7 +42,7 @@
   stroke-width: 2.5;
   stroke-linecap: round;
   opacity: 0;
-  animation: spark 520ms ease-out var(--impact-delay, 0ms) both;
+  animation: spark 700ms ease-out var(--impact-delay, 0ms) both;
 }
 
 .scorerHalo {
@@ -50,7 +50,7 @@
   stroke: var(--effect-color);
   stroke-width: 2;
   opacity: 0;
-  animation: scorerHalo 720ms ease-out both;
+  animation: scorerHalo 920ms ease-out both;
 }
 
 .reboundArc {
@@ -60,7 +60,7 @@
   stroke-dasharray: 8 6;
   stroke-linecap: round;
   opacity: 0;
-  animation: reboundArc 700ms ease-out both;
+  animation: reboundArc 900ms ease-out both;
 }
 
 .missFlash {
@@ -69,7 +69,7 @@
   stroke-width: 2.5;
   transform-box: fill-box;
   transform-origin: center;
-  animation: missFlash 380ms ease-out both;
+  animation: missFlash 500ms ease-out both;
 }
 
 .missTick {
@@ -77,7 +77,7 @@
   stroke-width: 2.5;
   stroke-linecap: round;
   opacity: 0;
-  animation: missFlash 300ms ease-out both;
+  animation: missFlash 400ms ease-out both;
 }
 
 .foulRing {
@@ -88,12 +88,63 @@
   stroke-linecap: round;
   transform-box: fill-box;
   transform-origin: center;
-  animation: foulRing 700ms ease-out var(--impact-delay, 0ms) both;
+  animation: foulRing 920ms ease-out var(--impact-delay, 0ms) both;
+}
+
+.turnoverGlow {
+  fill: color-mix(in srgb, var(--effect-color) 28%, transparent);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: prestigeGlow 980ms ease-out var(--impact-delay, 0ms) both;
+}
+
+.victimFlash {
+  fill: none;
+  stroke: var(--effect-color);
+  stroke-width: 2.2;
+  stroke-dasharray: 4 3;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: softPulse 820ms ease-out var(--impact-delay, 0ms) both;
+}
+
+.stealSwipeArc {
+  fill: none;
+  stroke: var(--effect-color);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  opacity: 0;
+  animation: swipeArc 880ms cubic-bezier(0.22, 1, 0.36, 1) var(--impact-delay, 0ms) both;
+}
+
+.interceptBreakLine {
+  stroke: var(--effect-color);
+  stroke-width: 3;
+  stroke-dasharray: 7 5;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: interceptBreak 940ms ease-out var(--impact-delay, 0ms) both;
+}
+
+.interceptCross line {
+  stroke: #ffffff;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.interceptCross {
+  opacity: 0;
+  transform-box: fill-box;
+  animation: interceptCrossPop 920ms cubic-bezier(0.22, 1, 0.36, 1) var(--impact-delay, 0ms) both;
 }
 
 .calloutPill {
   --effect-color: var(--color-effect-score-2pt);
-  animation: calloutPillRise 700ms ease-out var(--impact-delay, 0ms) both;
+  animation: calloutPillRise 1450ms ease-out var(--impact-delay, 0ms) both;
 }
 
 .calloutPillBg {
@@ -242,12 +293,79 @@
   }
 }
 
+@keyframes swipeArc {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 120;
+  }
+
+  25% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+
+  75% {
+    opacity: 0.9;
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -40;
+  }
+}
+
+@keyframes interceptBreak {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 24;
+  }
+
+  20%,
+  70% {
+    opacity: 0.95;
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -12;
+  }
+}
+
+@keyframes interceptCrossPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(-25deg);
+  }
+
+  25% {
+    opacity: 1;
+    transform: scale(1.15) rotate(0deg);
+  }
+
+  70% {
+    opacity: 0.95;
+    transform: scale(1) rotate(0deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(1.25) rotate(8deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shockwave,
   .shockwaveInner,
   .shockwaveOuter,
   .softPulse,
   .prestigeGlow,
+  .turnoverGlow,
+  .victimFlash,
+  .stealSwipeArc,
+  .interceptBreakLine,
+  .interceptCross,
   .spark,
   .scorerHalo,
   .reboundArc,
@@ -262,46 +380,70 @@
 
 .banner {
   --banner-accent: var(--color-primary);
-  position: absolute;
-  z-index: 2;
-  top: var(--space-2);
-  left: 50%;
+  position: relative;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  max-width: calc(100% - var(--space-8));
-  padding: var(--space-1) var(--space-3);
-  transform: translateX(-50%);
-  border: 1px solid color-mix(in srgb, var(--banner-accent) 55%, transparent);
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-  backdrop-filter: blur(8px);
+  max-width: 100%;
+  padding: 5px 14px 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--banner-accent) 60%, transparent);
+  border-inline-start: 4px solid var(--banner-accent);
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--banner-accent) 16%, var(--color-surface)) 0%,
+    var(--color-surface-raised) 46%
+  );
   color: var(--color-text);
-  font: 700 0.82rem var(--font-mono);
-  letter-spacing: 0.05em;
+  font: 700 0.88rem var(--font-body);
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: var(--shadow-md);
-  animation: effectBanner var(--banner-duration, 900ms) ease-out both;
+  box-shadow:
+    var(--shadow-sm),
+    0 0 16px color-mix(in srgb, var(--banner-accent) 22%, transparent);
+  animation: effectBanner var(--banner-duration, 2200ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .bannerIcon {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--banner-accent) 18%, transparent);
   color: var(--banner-accent);
+  flex: 0 0 auto;
 }
 
 .bannerTag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--banner-accent) 18%, transparent);
   color: var(--banner-accent);
+  font: 800 0.74rem var(--font-mono);
+  letter-spacing: 0.05em;
+}
+
+.bannerTeam {
+  color: var(--color-text-muted);
+  font: 700 0.74rem var(--font-mono);
+  letter-spacing: 0.05em;
 }
 
 .bannerPlayer {
   color: var(--color-text);
+  font-size: 0.92rem;
+  font-weight: 700;
 }
 
 .bannerAssist {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--color-border);
   color: var(--color-text-muted);
-  font-size: 0.72rem;
-  opacity: 0.85;
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 .bannerScore {
@@ -311,9 +453,9 @@
 .bannerThree {
   --banner-accent: var(--color-effect-score-3pt);
   box-shadow:
-    var(--shadow-md),
-    0 0 0 1px color-mix(in srgb, var(--color-effect-score-3pt) 40%, transparent),
-    0 0 22px color-mix(in srgb, var(--color-effect-score-3pt) 45%, transparent);
+    var(--shadow-lg),
+    0 0 0 1px color-mix(in srgb, var(--color-effect-score-3pt) 50%, transparent),
+    0 0 30px color-mix(in srgb, var(--color-effect-score-3pt) 52%, transparent);
 }
 
 .bannerOreb {
@@ -337,25 +479,30 @@
 }
 
 .bannerMiss {
-  --banner-accent: var(--color-border);
-  font-size: 0.78rem;
+  --banner-accent: var(--color-border-input);
+  font-size: 0.86rem;
 }
 
 @keyframes effectBanner {
   0% {
     opacity: 0;
-    transform: translate(-50%, -8px) scale(0.92);
+    transform: translateY(-6px) scale(0.95);
   }
 
-  12%,
-  80% {
+  9% {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translateY(0) scale(1.02);
+  }
+
+  14%,
+  86% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 
   100% {
     opacity: 0;
-    transform: translate(-50%, -4px) scale(0.98);
+    transform: translateY(-3px) scale(0.98);
   }
 }
 

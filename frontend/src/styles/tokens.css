@@ -1,11 +1,11 @@
 :root {
   color-scheme: dark;
 
-  --color-bg: #120e0b;
-  --color-surface: #1d1712;
-  --color-surface-raised: #2b221a;
-  --color-border: #4a3b2e;
-  --color-border-input: #635040;
+  --color-bg: #110e0c;
+  --color-surface: #1a1512;
+  --color-surface-raised: #241d18;
+  --color-border: #332921;
+  --color-border-input: #4c3e32;
 
   --color-text: #f7efe1;
   --color-text-muted: #bfb19d;
@@ -79,9 +79,9 @@
   --color-overlay-scrim: rgba(14, 10, 7, 0.86);
   --color-overlay-text: #ffffff;
 
-  --font-display: system-ui, sans-serif;
-  --font-body: system-ui, sans-serif;
-  --font-mono: ui-monospace, monospace;
+  --font-display: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-body: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -99,18 +99,18 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --color-bg: #f4ede2;
-  --color-surface: #fffcf7;
-  --color-surface-raised: #ebe1d2;
-  --color-border: #cbbba4;
-  --color-border-input: #8a7965;
+  --color-bg: #f5f2ec;
+  --color-surface: #ffffff;
+  --color-surface-raised: #f1ece3;
+  --color-border: #dfd6c8;
+  --color-border-input: #b8ab97;
 
-  --color-text: #1f1610;
-  --color-text-muted: #594b3e;
+  --color-text: #1c1612;
+  --color-text-muted: #65594c;
   --color-text-inverse: #ffffff;
 
-  --color-primary: #b84706;
-  --color-primary-hover: #963804;
+  --color-primary: #c84b09;
+  --color-primary-hover: #a83d05;
   --color-cream-button: #e6d8c3;
   --color-cream-button-text: #1f1610;
 

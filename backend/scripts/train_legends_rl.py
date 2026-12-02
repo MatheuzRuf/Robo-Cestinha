@@ -77,7 +77,7 @@ def main() -> None:
     policy = TrainedLegendsPolicy(model)
     evaluation_seed = args.seed + 100_000
     results = {
-        "heuristic":         _evaluate(
+        "heuristic": _evaluate(
             runner_factory,
             cast(Literal["home", "away"], args.side),
             args.eval_runs,

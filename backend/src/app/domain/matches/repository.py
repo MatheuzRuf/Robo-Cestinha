@@ -290,6 +290,57 @@ class MatchRepository(BaseRepository):
             events=events,
         )
 
+    async def get_cached_commentary(
+        self,
+        match_id: uuid.UUID,
+        locale: str,
+    ) -> list[dict[str, object]] | None:
+        """Return cached commentary lines for a match and locale, if present.
+
+        Args:
+            match_id: Match identifier whose simulation holds cached lines.
+            locale: Requested commentary locale (e.g. ``en-US`` or ``pt-BR``).
+
+        Returns:
+            Frame-indexed commentary dictionaries when cached, else ``None``.
+        """
+
+        simulation = await self._get_simulation_by_match_id(match_id)
+        if simulation is None or not isinstance(simulation.commentaries, dict):
+            return None
+        cached = simulation.commentaries.get(locale)
+        if not isinstance(cached, list) or not cached:
+            return None
+        return cached
+
+    async def save_cached_commentary(
+        self,
+        match_id: uuid.UUID,
+        locale: str,
+        entries: list[dict[str, object]],
+    ) -> None:
+        """Persist generated commentary lines for a match and locale.
+
+        Args:
+            match_id: Match identifier whose simulation stores the cache.
+            locale: Commentary locale key.
+            entries: Frame-indexed commentary dictionaries to cache.
+        """
+
+        if not any(isinstance(entry.get("c"), str) and entry["c"] for entry in entries):
+            return
+        simulation = await self._get_simulation_by_match_id(match_id)
+        if simulation is None:
+            return
+        existing = (
+            dict(simulation.commentaries)
+            if isinstance(simulation.commentaries, dict)
+            else {}
+        )
+        existing[locale] = entries
+        simulation.commentaries = existing
+        await self.commit()
+
     async def _get_session_by_hash(self, session_hash: str) -> Session | None:
         normalized = session_hash.strip().upper()
         statement = select(Session).where(

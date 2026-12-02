@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleDot, Maximize, Minimize } from 'lucide-react';
+import { CircleDot, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '../../../../components/Button';
 import { NbaImage } from '../../../../components/NbaImage';
 import { SegmentedControl } from '../../../../components/SegmentedControl';
@@ -24,9 +24,11 @@ function TeamSummaryBlock({
   delta: number | null;
 }) {
   return (
-    <div className={`${styles.teamSummary} ${hasPossession ? styles.hasPossession : ''} ${
-      side === 'away' ? styles.awaySummary : ''
-    }`.trim()}>
+    <div
+      className={`${styles.teamSummary} ${hasPossession ? styles.hasPossession : ''} ${
+        side === 'away' ? styles.awaySummary : ''
+      }`.trim()}
+    >
       <div className={styles.teamIdentity}>
         <NbaImage
           kind="team"
@@ -45,7 +47,10 @@ function TeamSummaryBlock({
       </div>
       <span className={styles.scoreWrap}>
         {delta !== null ? (
-          <span className={`${styles.scoreDelta} ${delta === 3 ? styles.scoreDeltaThree : ''}`.trim()} key={`${side}-${score}`}>
+          <span
+            className={`${styles.scoreDelta} ${delta === 3 ? styles.scoreDeltaThree : ''}`.trim()}
+            key={`${side}-${score}`}
+          >
             +{delta}
           </span>
         ) : null}
@@ -68,6 +73,8 @@ type ScoreboardProps = {
   isPaused: boolean;
   isFullMode: boolean;
   onToggleFullMode: () => void;
+  isSfxMuted?: boolean;
+  onToggleSfxMute?: () => void;
 };
 
 export function Scoreboard({
@@ -83,6 +90,8 @@ export function Scoreboard({
   isPaused,
   isFullMode,
   onToggleFullMode,
+  isSfxMuted = false,
+  onToggleSfxMute,
 }: ScoreboardProps) {
   const { t } = useTranslation();
   const previous = useRef({ home: homeScore, away: awayScore, frame: frameNumber });
@@ -116,7 +125,8 @@ export function Scoreboard({
   }, [awayScore, frameNumber, homeScore]);
 
   const statusTone: 'live' | 'paused' | 'final' = isComplete ? 'final' : isPaused ? 'paused' : 'live';
-  const statusClass = statusTone === 'live' ? styles.statusLive : statusTone === 'paused' ? styles.statusPaused : styles.statusFinal;
+  const statusClass =
+    statusTone === 'live' ? styles.statusLive : statusTone === 'paused' ? styles.statusPaused : styles.statusFinal;
 
   return (
     <section className={styles.scoreboard}>
@@ -147,6 +157,18 @@ export function Scoreboard({
           onChange={(value) => setSpeed(Number(value) as Speed)}
         />
         <span className={styles.clockDivider} aria-hidden="true" />
+        {onToggleSfxMute ? (
+          <Button
+            variant="outline"
+            size="sm"
+            icon={isSfxMuted ? <VolumeX size={14} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
+            onClick={onToggleSfxMute}
+            aria-label={t(isSfxMuted ? 'match_broadcast.sfx.unmute' : 'match_broadcast.sfx.mute')}
+            aria-pressed={!isSfxMuted}
+          >
+            {t(isSfxMuted ? 'match_broadcast.sfx.label_off' : 'match_broadcast.sfx.label_on')}
+          </Button>
+        ) : null}
         <Button
           variant="outline"
           size="sm"

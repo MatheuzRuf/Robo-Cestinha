@@ -75,7 +75,9 @@ class LegendsPossessionEnv(gym.Env[np.ndarray, np.int64]):
         if self._runner.state.possession_team_id != self._controlled_team_id:
             raise RuntimeError("Could not reach the controlled team's first possession")
 
-        return observation_for_state(self._runner.state), {"warmup_transitions": transitions}
+        return observation_for_state(self._runner.state), {
+            "warmup_transitions": transitions
+        }
 
     def action_masks(self) -> np.ndarray:
         """Return the legal-action mask expected by MaskablePPO."""

@@ -2,20 +2,27 @@ import { hoopPositionFt, hoopSideFromX } from '../../../config/court.ts';
 import type { Frame, PlayerState } from '../../../types/game.ts';
 
 /** Baseline duration when no movement data is available (edge frames). */
-export const TRANSITION_DURATION_MS = 800;
-/** Fast but humanly plausible ball speed for passes, dribbles, and shots. */
-export const BALL_SPEED_CAP_FT_S = 20;
-/** Slower carom speed for rebounds bouncing off the rim to the rebounder. */
-export const REBOUND_SPEED_CAP_FT_S = 13;
-export const TRANSITION_DURATION_MIN_MS = 280;
-export const TRANSITION_DURATION_MAX_MS = 1600;
-export const SHOT_LEG_MIN_MS = 420;
-export const REBOUND_LEG_MIN_MS = 480;
-export const REBOUND_LEG_MAX_MS = 1050;
-export const REBOUND_CATCH_HOLD_MS = 180;
-export const REBOUND_FOLLOW_UP_MIN_MS = 320;
-export const REBOUND_FOLLOW_UP_MAX_MS = 1150;
-export const REBOUND_FRAME_MAX_MS = 2400;
+export const TRANSITION_DURATION_MS = 740;
+/** Balanced player movement speed cap on the court for readable 1x pacing. */
+export const PLAYER_SPEED_CAP_FT_S = 11.5;
+/** Crisp pass flight speed (~3x player speed) so passes stay fluid without feeling rushed or slow-motion. */
+export const PASS_SPEED_CAP_FT_S = 34;
+/** Ball speed cap for shots (used for shot arc timing and exported compatibility). */
+export const BALL_SPEED_CAP_FT_S = 24;
+/** Carom speed for rebounds bouncing off the rim to the rebounder. */
+export const REBOUND_SPEED_CAP_FT_S = 14;
+export const TRANSITION_DURATION_MIN_MS = 560;
+export const TRANSITION_DURATION_MAX_MS = 1200;
+export const PASS_DURATION_MIN_MS = 520;
+export const PASS_DURATION_MAX_MS = 860;
+export const SHOT_LEG_MIN_MS = 620;
+export const SHOT_LEG_MAX_MS = 1080;
+export const REBOUND_LEG_MIN_MS = 560;
+export const REBOUND_LEG_MAX_MS = 980;
+export const REBOUND_CATCH_HOLD_MS = 220;
+export const REBOUND_FOLLOW_UP_MIN_MS = 440;
+export const REBOUND_FOLLOW_UP_MAX_MS = 900;
+export const REBOUND_FRAME_MAX_MS = 2050;
 
 export interface RenderedBall {
   x: number;
@@ -169,8 +176,11 @@ export function computeBallFlightPlan(previous: Frame | null | undefined, curren
   const startHeld = isFrameBallHeld(previous);
   const targetPos = renderedBallPosition(current);
   const targetHeld = isFrameBallHeld(current);
-  const playerTravelMs = (maxPlayerTravelFt(previous, current) / BALL_SPEED_CAP_FT_S) * 1000;
+  const maxPlayerFt = maxPlayerTravelFt(previous, current);
+  const playerTravelMs = Math.min((maxPlayerFt / PLAYER_SPEED_CAP_FT_S) * 1000, TRANSITION_DURATION_MAX_MS);
   const isShot = current.trajectory?.type === 'shot';
+  const isPass = current.trajectory?.type === 'pass' || current.trajectory?.type === 'inbound';
+  const isKickoffReset = current.phase === 'kickoff' && !current.trajectory;
 
   // 1. Frame immediately following a missed shot: rim -> rebounder (+ optional catch dwell & follow-up leg).
   if (isReboundFrame(previous, current)) {
@@ -183,11 +193,12 @@ export function computeBallFlightPlan(previous: Frame | null | undefined, curren
     // Rebounder catches and immediately transitions into a move, pass, or putback shot.
     if (followUpDist > 0.5) {
       const holdMs = REBOUND_CATCH_HOLD_MS;
+      const leg2Speed = isShot ? BALL_SPEED_CAP_FT_S : PASS_SPEED_CAP_FT_S;
       const leg2Min = isShot ? SHOT_LEG_MIN_MS : REBOUND_FOLLOW_UP_MIN_MS;
-      const leg2Ms = clamp((followUpDist / BALL_SPEED_CAP_FT_S) * 1000, leg2Min, REBOUND_FOLLOW_UP_MAX_MS);
+      const leg2Ms = clamp((followUpDist / leg2Speed) * 1000, leg2Min, REBOUND_FOLLOW_UP_MAX_MS);
       const rawTotalMs = leg1Ms + holdMs + leg2Ms;
       const durationMs = clamp(
-        Math.max(rawTotalMs, playerTravelMs),
+        rawTotalMs,
         REBOUND_LEG_MIN_MS + holdMs + REBOUND_FOLLOW_UP_MIN_MS,
         REBOUND_FRAME_MAX_MS,
       );
@@ -254,11 +265,7 @@ export function computeBallFlightPlan(previous: Frame | null | undefined, curren
     const shotDist = distance(startPos, targetPos);
     const peakFt = shotArcPeakFt(startPos, targetPos);
     const shotPoints = arcSamples(startPos, targetPos, peakFt, startHeld, false);
-    const durationMs = clamp(
-      Math.max((shotDist / BALL_SPEED_CAP_FT_S) * 1000, playerTravelMs),
-      SHOT_LEG_MIN_MS,
-      TRANSITION_DURATION_MAX_MS,
-    );
+    const durationMs = clamp((shotDist / BALL_SPEED_CAP_FT_S) * 1000, SHOT_LEG_MIN_MS, SHOT_LEG_MAX_MS);
 
     return {
       points: shotPoints,
@@ -270,13 +277,13 @@ export function computeBallFlightPlan(previous: Frame | null | undefined, curren
     };
   }
 
-  // 3. Normal pass, inbound, dribble, or kickoff formation reset.
+  // 3. Pass / inbound: crisp pass tempo relative to player movement without feeling rushed.
   const ballDist = distance(startPos, targetPos);
-  const durationMs = clamp(
-    Math.max((ballDist / BALL_SPEED_CAP_FT_S) * 1000, playerTravelMs),
-    TRANSITION_DURATION_MIN_MS,
-    TRANSITION_DURATION_MAX_MS,
-  );
+  const durationMs = isPass
+    ? clamp((ballDist / PASS_SPEED_CAP_FT_S) * 1000, PASS_DURATION_MIN_MS, PASS_DURATION_MAX_MS)
+    : isKickoffReset
+      ? clamp(playerTravelMs, 720, TRANSITION_DURATION_MAX_MS)
+      : clamp(Math.max((ballDist / PLAYER_SPEED_CAP_FT_S) * 1000, playerTravelMs), TRANSITION_DURATION_MIN_MS, 860);
 
   return {
     points: [

@@ -18,7 +18,10 @@ export interface StaminaStatus {
 
 const STAMINA_HIGH_THRESHOLD = 0.65;
 const STAMINA_MID_THRESHOLD = 0.4;
-const STAMINA_BAR_WIDTH = 70;
+const PLATE_WIDTH = 62;
+const PLATE_HEIGHT = 17.5;
+const STAMINA_BAR_WIDTH = PLATE_WIDTH - 8;
+const STAMINA_BAR_HEIGHT = 2.8;
 
 /**
  * Resolve the stamina tier used by both the gauge bar and the court legend.
@@ -39,9 +42,9 @@ export function getStaminaStatus(stamina?: number): StaminaStatus | null {
 }
 
 export const STAMINA_LEGEND_TIERS: { tier: StaminaTier; color: string; range: string }[] = [
-  { tier: 'high', color: 'var(--color-stamina-high)', range: '65-100%' },
-  { tier: 'mid', color: 'var(--color-stamina-mid)', range: '40-64%' },
-  { tier: 'low', color: 'var(--color-stamina-low)', range: '0-39%' },
+  { tier: 'high', color: 'var(--color-stamina-high)', range: '65–100%' },
+  { tier: 'mid', color: 'var(--color-stamina-mid)', range: '40–64%' },
+  { tier: 'low', color: 'var(--color-stamina-low)', range: '0–39%' },
 ];
 
 export function Player({
@@ -70,14 +73,17 @@ export function Player({
   const imageUrl = getNbaPlayerHeadshotUrl(player.nbaPlayerId);
   const [imageFailed, setImageFailed] = useState(false);
   const hasImage = imageUrl !== null && !imageFailed;
-  const patternId = `player-headshot-${useId().replace(/:/g, '')}`;
+  const uid = useId().replace(/:/g, '');
+  const patternId = `player-headshot-${uid}`;
   const groupStyle = { '--team-color': TEAM_COLORS[player.team] } as CSSProperties;
   const headshotStyle = hasImage ? ({ fill: `url(#${patternId})` } as CSSProperties) : undefined;
 
   const stamina = getStaminaStatus(player.stamina);
-  const staminaWidth = stamina ? Math.max(4, STAMINA_BAR_WIDTH * stamina.value) : 0;
-  const plateTop = cy + PLAYER_RADIUS + 7;
-  const barTop = plateTop + 15;
+  // Pure SVG viewBox width (never animated via CSS style.width) so bar fill always matches stamina.color 1:1.
+  const staminaWidth = stamina ? Math.max(0, Math.min(STAMINA_BAR_WIDTH, STAMINA_BAR_WIDTH * stamina.value)) : 0;
+  const plateTop = PLAYER_RADIUS + 4.5;
+  const barX = -STAMINA_BAR_WIDTH / 2;
+  const barY = plateTop + 12.6;
 
   return (
     <>
@@ -101,80 +107,69 @@ export function Player({
           </pattern>
         </defs>
       ) : null}
-      <g className={styles.playerGroup} style={groupStyle}>
+      <motion.g
+        className={styles.playerGroup}
+        style={groupStyle}
+        initial={{ x: cx, y: cy }}
+        animate={{ x: cx, y: cy }}
+        transition={playerTransition}
+      >
         <title>
           {stamina
             ? t('match_broadcast.stamina.player_tooltip', { player: player.name, percent: stamina.percent })
             : player.name}
         </title>
-        <motion.circle
-          r={PLAYER_RADIUS}
-          className={styles.player}
-          style={headshotStyle}
-          animate={{ cx, cy }}
-          transition={playerTransition}
-        />
+        <ellipse cx={0} cy={PLAYER_RADIUS + 1} rx={PLAYER_RADIUS * 0.88} ry={3.4} className={styles.groundShadow} />
+        <circle cx={0} cy={0} r={PLAYER_RADIUS + 1.8} className={styles.playerRing} />
+        <circle cx={0} cy={0} r={PLAYER_RADIUS} className={styles.player} style={headshotStyle} />
         {!hasImage ? (
-          <motion.text
-            textAnchor="middle"
-            className={styles.number}
-            animate={{ x: cx, y: cy + 4 }}
-            transition={playerTransition}
-          >
+          <text x={0} y={3.2} textAnchor="middle" className={styles.number}>
             {player.number ?? player.position}
-          </motion.text>
+          </text>
         ) : null}
-        <motion.circle
-          r={PLAYER_RADIUS + 3}
-          className={styles.playerRing}
-          animate={{ cx, cy }}
-          transition={playerTransition}
-        />
-        {stamina?.tier === 'low' ? (
-          <motion.circle
-            r={PLAYER_RADIUS + 6}
-            className={styles.lowStaminaPulse}
-            animate={{ cx, cy }}
-            transition={playerTransition}
-          />
-        ) : null}
-        <motion.rect
-          className={styles.labelBackground}
-          width={78}
-          height={21}
+        <rect
+          x={-PLATE_WIDTH / 2}
+          y={plateTop}
+          width={PLATE_WIDTH}
+          height={stamina ? PLATE_HEIGHT : 13.5}
           rx={4}
-          animate={{ x: cx - 39, y: plateTop }}
-          transition={playerTransition}
+          className={styles.labelBackground}
         />
-        <motion.text
-          textAnchor="middle"
-          className={styles.labelText}
-          animate={{ x: cx, y: plateTop + 12 }}
-          transition={playerTransition}
-        >
-          {shortName.toUpperCase()}
-        </motion.text>
+        <rect
+          x={-PLATE_WIDTH / 2}
+          y={plateTop}
+          width={2.5}
+          height={stamina ? PLATE_HEIGHT : 13.5}
+          rx={1.25}
+          className={styles.labelAccent}
+        />
+        <text x={1} y={plateTop + 9.4} textAnchor="middle" className={styles.labelText}>
+          {shortName}
+        </text>
         {stamina ? (
           <>
-            <motion.rect
-              className={styles.staminaTrack}
+            <rect
+              x={barX}
+              y={barY}
               width={STAMINA_BAR_WIDTH}
-              height={3.5}
-              rx={1.75}
-              animate={{ x: cx - STAMINA_BAR_WIDTH / 2, y: barTop }}
-              transition={playerTransition}
+              height={STAMINA_BAR_HEIGHT}
+              rx={1.4}
+              className={styles.staminaTrack}
             />
-            <motion.rect
-              width={staminaWidth}
-              height={3.5}
-              rx={1.75}
-              style={{ fill: stamina.color }}
-              animate={{ x: cx - STAMINA_BAR_WIDTH / 2, y: barTop, width: staminaWidth }}
-              transition={playerTransition}
-            />
+            {staminaWidth > 0 ? (
+              <rect
+                x={barX}
+                y={barY}
+                width={staminaWidth}
+                height={STAMINA_BAR_HEIGHT}
+                rx={1.4}
+                className={`${styles.staminaFill} ${stamina.tier === 'low' ? styles.staminaLowPulse : ''}`.trim()}
+                fill={stamina.color}
+              />
+            ) : null}
           </>
         ) : null}
-      </g>
+      </motion.g>
     </>
   );
 }

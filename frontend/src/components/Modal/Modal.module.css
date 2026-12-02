@@ -40,7 +40,6 @@
   }
 }
 
-
 .titleRow {
   position: sticky;
   inset-block-start: calc(-1 * var(--space-6));

@@ -1,12 +1,6 @@
 import type { CSSProperties } from 'react';
 import styles from './Court.module.css';
-import {
-  BACKBOARD_WIDTH_FT,
-  COURT_HEIGHT_FT,
-  COURT_WIDTH_FT,
-  ft,
-  type HoopSide,
-} from '../../../../config/court';
+import { BACKBOARD_WIDTH_FT, COURT_HEIGHT_FT, COURT_WIDTH_FT, ft, type HoopSide } from '../../../../config/court';
 
 const BASKET_BACKBOARD_FT = 4; // backboard face 4 ft inside the baseline
 const RIM_RADIUS_SVG = 8.5;

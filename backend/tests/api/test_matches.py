@@ -18,7 +18,9 @@ class FakeService:
         self.error = error
         self.legends_sides = None
 
-    async def simulate_match(self, session_hash, match_id, iterations, legends_sides=None):
+    async def simulate_match(
+        self, session_hash, match_id, iterations, legends_sides=None
+    ):
         self.legends_sides = legends_sides
         if self.error is not None:
             raise self.error

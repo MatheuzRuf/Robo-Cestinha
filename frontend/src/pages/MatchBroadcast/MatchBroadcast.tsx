@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { CommentaryAudioPlayer } from '../../services/commentaryAudioPlayer';
 import { CommentaryVoiceController } from '../../services/commentaryVoiceController';
+import { GameSoundEffects } from '../../services/gameSoundEffects';
 import { simulationService } from '../../services/simulationService';
 import { interleaveFallbackFrames } from './commentaryFrameSampling.ts';
 import { useBracketStore } from '../../stores/bracketStore';
@@ -10,6 +11,8 @@ import { useSessionStore } from '../../stores/sessionStore';
 import { useTranslation } from '../../lib/i18n/i18n';
 import { getMatchPlaybackProgress, saveMatchPlaybackProgress } from '../../lib/storage/matchPlaybackProgress';
 import { getCommentaryMutedPreference, setCommentaryMutedPreference } from '../../lib/storage/commentaryMutePreference';
+import { getSfxMutedPreference, setSfxMutedPreference } from '../../lib/storage/sfxMutePreference';
+import { getCachedMatchCommentary, saveCachedMatchCommentary } from '../../lib/storage/commentaryCache';
 import type { PlayerState, Team } from '../../types/game';
 import type { SimulationResponse } from '../../types/matchBroadcast';
 import { useGameFrames } from './hooks/useGameFrames';
@@ -17,6 +20,11 @@ import { normalizeShotTarget } from './hooks/ballFlight';
 import { oppositeHoopSide } from '../../config/court';
 import { CourtStage } from './components/CourtStage/CourtStage';
 import type { FrameEffect, HoopSide } from './components/CourtStage/CourtEffects';
+import {
+  MatchLoadingScreen,
+  type MatchLoadingStage,
+  type MatchupTeamPreview,
+} from './components/MatchLoadingScreen/MatchLoadingScreen';
 import { Scoreboard } from './components/Scoreboard/Scoreboard';
 import { SimulationEvents } from './components/SimulationEvents/SimulationEvents';
 import { SimulationProgress } from './components/SimulationProgress/SimulationProgress';
@@ -48,10 +56,21 @@ export default function MatchBroadcast() {
   const legendsSides = useBracketStore((state) =>
     sessionHash ? (state.legendsSidesBySessionHash[sessionHash]?.[matchId] ?? NO_LEGENDS_SIDES) : NO_LEGENDS_SIDES,
   );
+  const bracketMatchPreview = useBracketStore((state) => {
+    for (const round of state.bracket?.rounds ?? []) {
+      const found = round.matches.find((match) => match.match_id === matchId);
+      if (found) return found;
+    }
+    return null;
+  });
   const { t, locale } = useTranslation();
   const requestController = useRef<AbortController | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const [simulation, setSimulation] = useState<SimulationResponse | null>(null);
+  const [loadedMatchupPreview, setLoadedMatchupPreview] = useState<{
+    home: MatchupTeamPreview;
+    away: MatchupTeamPreview;
+  } | null>(null);
   const [loadedRequestKey, setLoadedRequestKey] = useState<string | null>(null);
   const [initialFrameIndex, setInitialFrameIndex] = useState(0);
   const [isFullMode, setIsFullMode] = useState(false);
@@ -60,17 +79,21 @@ export default function MatchBroadcast() {
   const [error, setError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
-  const [isPreparingCommentary, setIsPreparingCommentary] = useState(false);
+  const [loadingStage, setLoadingStage] = useState<MatchLoadingStage>('loading');
   const [commentaryByFrame, setCommentaryByFrame] = useState<Map<number, string>>(new Map());
   const [isCommentaryMuted, setIsCommentaryMuted] = useState(getCommentaryMutedPreference);
+  const [isSfxMuted, setIsSfxMuted] = useState(getSfxMutedPreference);
   const commentaryAudioPlayerRef = useRef<CommentaryAudioPlayer | null>(null);
   const commentaryVoiceControllerRef = useRef<CommentaryVoiceController | null>(null);
+  const sfxPlayerRef = useRef<GameSoundEffects | null>(null);
   const initialCommentaryMutedRef = useRef(isCommentaryMuted);
+  const initialSfxMutedRef = useRef(isSfxMuted);
   const lastCommentaryFrameRef = useRef<number | null>(null);
   const lastCommentaryAtRef = useRef(Date.now());
   const lastFallbackAtRef = useRef(0);
   const usedFallbackLinesRef = useRef<Set<string>>(new Set());
   const simulationMatchIdRef = useRef<string | null>(null);
+  const previousCompleteRef = useRef<boolean>(false);
 
   useEffect(() => {
     const syncFullMode = () => setIsFullMode(document.fullscreenElement === pageRef.current);
@@ -81,14 +104,18 @@ export default function MatchBroadcast() {
   useEffect(() => {
     const player = new CommentaryAudioPlayer({ muted: initialCommentaryMutedRef.current });
     const voiceController = new CommentaryVoiceController(player);
+    const sfxPlayer = new GameSoundEffects({ muted: initialSfxMutedRef.current });
     commentaryAudioPlayerRef.current = player;
     commentaryVoiceControllerRef.current = voiceController;
+    sfxPlayerRef.current = sfxPlayer;
     return () => {
       voiceController.dispose();
       lastCommentaryFrameRef.current = null;
       player.dispose();
+      sfxPlayer.dispose();
       commentaryAudioPlayerRef.current = null;
       commentaryVoiceControllerRef.current = null;
+      sfxPlayerRef.current = null;
     };
   }, []);
 
@@ -113,13 +140,29 @@ export default function MatchBroadcast() {
     commentaryAudioPlayerRef.current?.setMuted(muted);
   }, []);
 
+  const handleToggleSfxMute = useCallback(() => {
+    setIsSfxMuted((current) => {
+      const next = !current;
+      setSfxMutedPreference(next);
+      sfxPlayerRef.current?.setMuted(next);
+      return next;
+    });
+  }, []);
+
   const prepareCommentary = useCallback(
     async (data: SimulationResponse, signal: AbortSignal): Promise<Map<number, string> | null> => {
+      const cached = getCachedMatchCommentary(matchId, locale);
+      if (cached) {
+        return cached;
+      }
+
       const commentarySnapshots = buildMatchCommentarySnapshots(data);
-      setIsPreparingCommentary(commentarySnapshots.length > 0);
+      if (commentarySnapshots.length > 0) {
+        setLoadingStage('broadcast');
+      }
       let generatedCommentary: CommentaryFrameResult[] = [];
       try {
-        generatedCommentary = await generateCommentaryBatch(commentarySnapshots, signal, locale);
+        generatedCommentary = await generateCommentaryBatch(commentarySnapshots, signal, locale, matchId);
       } catch {
         if (signal.aborted) return null;
       }
@@ -127,10 +170,12 @@ export default function MatchBroadcast() {
 
       const commentary = new Map<number, string>();
       const resultByFrame = new Map(generatedCommentary.map((result) => [result.f, result.c]));
+      let aiLineCount = 0;
       for (const snapshot of commentarySnapshots) {
         const generated = resultByFrame.get(snapshot.f)?.trim();
         if (generated) {
           commentary.set(snapshot.f, generated);
+          aiLineCount += 1;
         }
       }
 
@@ -145,16 +190,33 @@ export default function MatchBroadcast() {
         const simulationFrame = framesByIteration.get(frame);
         if (!simulationFrame) continue;
         const pointDiff = Math.abs(simulationFrame.score.home - simulationFrame.score.away);
-        const fallback = pickFallback(frame, totalFrames, pointDiff, locale, Math.random, usedFallbackLinesRef.current);
+        const fallback = pickFallback(
+          frame,
+          totalFrames,
+          pointDiff,
+          locale,
+          Math.random,
+          usedFallbackLinesRef.current,
+          {
+            homeTeamName: data.teams.home.name,
+            awayTeamName: data.teams.away.name,
+            homeScore: simulationFrame.score.home,
+            awayScore: simulationFrame.score.away,
+          },
+        );
         if (fallback) {
           commentary.set(frame, fallback);
           usedFallbackLinesRef.current.add(fallback);
         }
       }
 
+      if (aiLineCount > 0 || commentarySnapshots.length === 0) {
+        saveCachedMatchCommentary(matchId, locale, commentary);
+      }
+
       return commentary;
     },
-    [locale],
+    [locale, matchId],
   );
 
   const loadSimulation = useCallback(async () => {
@@ -164,6 +226,7 @@ export default function MatchBroadcast() {
     usedFallbackLinesRef.current.clear();
     simulationMatchIdRef.current = null;
     commentaryVoiceControllerRef.current?.cancelPending();
+    sfxPlayerRef.current?.cancelPending();
     requestController.current?.abort();
     requestController.current = null;
 
@@ -175,9 +238,10 @@ export default function MatchBroadcast() {
     const controller = new AbortController();
     requestController.current = controller;
     setIsPending(true);
+    setLoadingStage('loading');
     setSimulation(null);
+    setLoadedMatchupPreview(null);
     setInitialFrameIndex(0);
-    setIsPreparingCommentary(false);
     setError(null);
     setCommentaryByFrame(new Map());
 
@@ -195,6 +259,10 @@ export default function MatchBroadcast() {
         setLoadedRequestKey(requestKey);
         return;
       }
+      setLoadedMatchupPreview({
+        home: stored.teams.home,
+        away: stored.teams.away,
+      });
       const commentary = await prepareCommentary(stored, controller.signal);
       if (!commentary || controller.signal.aborted) return;
 
@@ -217,7 +285,7 @@ export default function MatchBroadcast() {
       setLoadedRequestKey(requestKey);
     } finally {
       if (!controller.signal.aborted) {
-        setIsPreparingCommentary(false);
+        setLoadingStage('loading');
         setIsPending(false);
       }
     }
@@ -246,11 +314,12 @@ export default function MatchBroadcast() {
     usedFallbackLinesRef.current.clear();
     simulationMatchIdRef.current = null;
     commentaryVoiceControllerRef.current?.cancelPending();
+    sfxPlayerRef.current?.cancelPending();
     requestController.current?.abort();
     const controller = new AbortController();
     requestController.current = controller;
     setIsPending(true);
-    setIsPreparingCommentary(false);
+    setLoadingStage('simulating');
     setError(null);
     setNeedsSetup(false);
     setCommentaryByFrame(new Map());
@@ -264,6 +333,10 @@ export default function MatchBroadcast() {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
+      setLoadedMatchupPreview({
+        home: data.teams.home,
+        away: data.teams.away,
+      });
       const commentary = await prepareCommentary(data, controller.signal);
       if (!commentary || controller.signal.aborted) return;
 
@@ -281,7 +354,7 @@ export default function MatchBroadcast() {
       setLoadedRequestKey(requestKey);
     } finally {
       if (!controller.signal.aborted) {
-        setIsPreparingCommentary(false);
+        setLoadingStage('loading');
         setIsPending(false);
       }
     }
@@ -372,7 +445,12 @@ export default function MatchBroadcast() {
       const score = currentSimulationFrame.score;
       const pointDiff = Math.abs(score.home - score.away);
       if (commentaryByFrame.has(frame)) return;
-      const fallback = pickFallback(frame, totalFrames, pointDiff, locale, Math.random, usedFallbackLinesRef.current);
+      const fallback = pickFallback(frame, totalFrames, pointDiff, locale, Math.random, usedFallbackLinesRef.current, {
+        homeTeamName: simulation.teams.home.name,
+        awayTeamName: simulation.teams.away.name,
+        homeScore: score.home,
+        awayScore: score.away,
+      });
       if (
         !fallback ||
         !canEmitFallback(lastCommentaryAtRef.current, lastFallbackAtRef.current, now, frame, totalFrames, pointDiff)
@@ -439,10 +517,41 @@ export default function MatchBroadcast() {
     userId,
   ]);
 
+  useEffect(() => {
+    if (playback.isPaused) {
+      sfxPlayerRef.current?.cancelPending();
+    }
+  }, [playback.isPaused]);
+
+  const handlePlayCourtEffects = useCallback(
+    (effects: FrameEffect[], delays: { rimImpactDelayMs: number; reboundCatchDelayMs: number }) => {
+      if (playback.isPaused || !sfxPlayerRef.current) return;
+      const sfx = sfxPlayerRef.current;
+      const hasScore = effects.some((effect) => effect.kind === 'score');
+      for (const effect of effects) {
+        if (effect.kind === 'score') {
+          sfx.play(effect.points === 3 ? 'score3' : 'score2', delays.rimImpactDelayMs);
+        } else if (effect.kind === 'rebound') {
+          sfx.play('rebound', delays.reboundCatchDelayMs);
+        } else if (effect.kind === 'steal') {
+          sfx.play('steal', 0);
+        } else if (effect.kind === 'intercept') {
+          sfx.play('intercept', 0);
+        } else if (effect.kind === 'foul') {
+          sfx.play('foul', 0);
+        } else if (effect.kind === 'miss' && !hasScore) {
+          sfx.play('miss', 0);
+        }
+      }
+    },
+    [playback.isPaused],
+  );
+
   function restartPlayback() {
     setIsVictoryDismissed(false);
     lastCommentaryFrameRef.current = null;
     commentaryVoiceControllerRef.current?.cancelPending();
+    sfxPlayerRef.current?.cancelPending();
     playback.restart();
     const firstFrame = simulation?.frames[0];
     if (!sessionHash || !userId || !firstFrame) return;
@@ -576,6 +685,7 @@ export default function MatchBroadcast() {
           defenderName,
           defenderPos: playerPos(defenderId),
           victimName: shortNameFor(playersById.get(event.playerId ?? '')?.name),
+          victimPos: playerPos(event.playerId),
           teamAbbreviation: abbreviationOf(defenderId),
         });
       } else if (event.type === 'pass_intercepted' && event.targetPlayerId) {
@@ -589,6 +699,7 @@ export default function MatchBroadcast() {
           defenderName,
           defenderPos: playerPos(defenderId),
           passerName: shortNameFor(playersById.get(event.playerId ?? '')?.name),
+          passerPos: playerPos(event.playerId),
           teamAbbreviation: abbreviationOf(defenderId),
         });
       } else if (event.type === 'foul') {
@@ -647,6 +758,36 @@ export default function MatchBroadcast() {
     [simulation, matchStats],
   );
 
+  useEffect(() => {
+    const wasComplete = previousCompleteRef.current;
+    previousCompleteRef.current = playback.isComplete;
+    if (!wasComplete && playback.isComplete && !playback.isPaused && simulation) {
+      const buzzerDelay = hasFinalFrameMadeShot ? Math.round(playback.transitionDurationMs * 0.9) : 0;
+      sfxPlayerRef.current?.play('buzzer', buzzerDelay);
+    }
+  }, [hasFinalFrameMadeShot, playback.isComplete, playback.isPaused, playback.transitionDurationMs, simulation]);
+
+  const loadingHomeTeam: MatchupTeamPreview | null =
+    loadedMatchupPreview?.home ??
+    (bracketMatchPreview?.home_team
+      ? {
+          name: bracketMatchPreview.home_team.name,
+          abbreviation:
+            bracketMatchPreview.home_team.abbreviation ?? bracketMatchPreview.home_team.name.slice(0, 3).toUpperCase(),
+          nbaTeamId: bracketMatchPreview.home_team.nba_team_id,
+        }
+      : null);
+  const loadingAwayTeam: MatchupTeamPreview | null =
+    loadedMatchupPreview?.away ??
+    (bracketMatchPreview?.away_team
+      ? {
+          name: bracketMatchPreview.away_team.name,
+          abbreviation:
+            bracketMatchPreview.away_team.abbreviation ?? bracketMatchPreview.away_team.name.slice(0, 3).toUpperCase(),
+          nbaTeamId: bracketMatchPreview.away_team.nba_team_id,
+        }
+      : null);
+
   return (
     <main className={`${styles.page} ${styles.matchPage}`} ref={pageRef}>
       {!sessionHash || !userId ? (
@@ -654,13 +795,7 @@ export default function MatchBroadcast() {
           {t('match_broadcast.simulation.no_active_session')}
         </div>
       ) : isLoading ? (
-        <div className={styles.statusMessage} role="status">
-          {t(
-            isPreparingCommentary
-              ? 'match_broadcast.simulation.preparing_commentary'
-              : 'match_broadcast.simulation.loading',
-          )}
-        </div>
+        <MatchLoadingScreen stage={loadingStage} homeTeam={loadingHomeTeam} awayTeam={loadingAwayTeam} />
       ) : needsSetup ? (
         <section className={styles.setupPanel} aria-labelledby="simulation-setup-title">
           <h1 id="simulation-setup-title">{t('match_broadcast.simulation.setup_title')}</h1>
@@ -678,29 +813,22 @@ export default function MatchBroadcast() {
         </div>
       ) : (
         <>
-          <div className={styles.broadcastHeader}>
-            <p className={styles.policyIndicator} role="status">
-              {simulation.simulation.legendsSides.length > 0
-                ? t('match_broadcast.simulation.legends_active', {
-                    teams: simulation.simulation.legendsSides.map((side) => simulation.teams[side].name).join(' + '),
-                  })
-                : t('match_broadcast.simulation.standard_active')}
-            </p>
-            <Scoreboard
-              homeTeam={simulation.teams.home}
-              awayTeam={simulation.teams.away}
-              homeScore={displayedScore?.home ?? 0}
-              awayScore={displayedScore?.away ?? 0}
-              possessionTeamId={currentSimulationFrame.possessionTeamId}
-              frameNumber={playback.frameIndex + 1}
-              speed={playback.speed}
-              setSpeed={playback.setSpeed}
-              isComplete={playback.isComplete}
-              isPaused={playback.isPaused}
-              isFullMode={isFullMode}
-              onToggleFullMode={toggleFullMode}
-            />
-          </div>
+          <Scoreboard
+            homeTeam={simulation.teams.home}
+            awayTeam={simulation.teams.away}
+            homeScore={displayedScore?.home ?? 0}
+            awayScore={displayedScore?.away ?? 0}
+            possessionTeamId={currentSimulationFrame.possessionTeamId}
+            frameNumber={playback.frameIndex + 1}
+            speed={playback.speed}
+            setSpeed={playback.setSpeed}
+            isComplete={playback.isComplete}
+            isPaused={playback.isPaused}
+            isFullMode={isFullMode}
+            onToggleFullMode={toggleFullMode}
+            isSfxMuted={isSfxMuted}
+            onToggleSfxMute={handleToggleSfxMute}
+          />
           <section className={styles.broadcastMainGrid}>
             <div className={styles.centerColumn}>
               <div className={styles.courtStageWrap}>
@@ -710,6 +838,7 @@ export default function MatchBroadcast() {
                   transitionDurationMs={playback.transitionDurationMs}
                   madeBasketSide={madeBasketSide}
                   effects={frameEffects}
+                  onPlayEffects={handlePlayCourtEffects}
                 />
                 {playback.isComplete && victoryDelayDone && !isVictoryDismissed && simulation.summary.winnerTeamId ? (
                   <VictoryOverlay

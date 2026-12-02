@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from app.engine.entities import GameState
-from app.engine.grid import Direction
+from app.engine.grid import GRID_HEIGHT, GRID_WIDTH, Direction
 from app.engine.heuristics import legal_move_directions
 from app.engine.policies import ActionDecision
 
@@ -56,7 +56,9 @@ def decision_from_action(state: GameState, action: int) -> ActionDecision:
             for player in state.attacking_team.get_on_court_players()
             if player.player_id != state.active_handler_id
         ]
-        return ActionDecision("PASS", target_player=teammates[action - PASS_ACTION_START])
+        return ActionDecision(
+            "PASS", target_player=teammates[action - PASS_ACTION_START]
+        )
 
     direction = MOVE_DIRECTIONS[action - MOVE_ACTION_START]
     return ActionDecision("MOVE", direction=direction)
@@ -70,13 +72,13 @@ def observation_for_state(state: GameState) -> np.ndarray:
     attacking_home = state.is_attacking_team_home()
 
     def player_features(player) -> list[float]:
-        x = player.court_pos.x / 9.0
+        x = player.court_pos.x / float(GRID_WIDTH - 1)
         if not attacking_home:
             x = 1.0 - x
         attributes = player.attributes
         return [
             x,
-            player.court_pos.y / 4.0,
+            player.court_pos.y / float(GRID_HEIGHT - 1),
             attributes.two_pt_pct,
             attributes.three_pt_pct,
             attributes.turnover_rate,

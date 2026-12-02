@@ -7,6 +7,7 @@ from app.core.config import settings
 from app.db.base import get_db
 from app.domain.bracket.repository import BracketRepository
 from app.domain.bracket.service import BracketService
+from app.domain.commentary.service import CommentaryService
 from app.domain.matches.engine_adapter import MatchEngineAdapter
 from app.domain.matches.repository import MatchRepository
 from app.domain.matches.service import MatchService
@@ -92,3 +93,12 @@ class ServiceFactory:
             repository=TeamRepository(self._db),
             session_service=self.session_service(),
         )
+
+    def commentary_service(self) -> CommentaryService:
+        """Build a commentary service with database caching support.
+
+        Returns:
+            A commentary service backed by the current database session.
+        """
+
+        return CommentaryService(match_repository=MatchRepository(self._db))

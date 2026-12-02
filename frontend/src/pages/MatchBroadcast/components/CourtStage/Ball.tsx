@@ -9,7 +9,7 @@ const PASS_EASE = [0.22, 0.61, 0.36, 1] as const;
 const RIM = BALL_RADIUS;
 
 /** Offset applied when the ball is held so it does not cover the handler's portrait. */
-export const HELD_BALL_OFFSET = { x: 16, y: 11 };
+export const HELD_BALL_OFFSET = { x: 12, y: 9 };
 
 interface SvgKeyframe {
   x: number;
@@ -98,7 +98,12 @@ export function Ball({
   return (
     <>
       <motion.g animate={shadowAnimate} transition={transition} aria-hidden="true">
-        <ellipse rx={BALL_RADIUS * 1.05} ry={BALL_RADIUS * 0.55} fill={`url(#${shadowId})`} className={styles.ballShadow} />
+        <ellipse
+          rx={BALL_RADIUS * 1.05}
+          ry={BALL_RADIUS * 0.55}
+          fill={`url(#${shadowId})`}
+          className={styles.ballShadow}
+        />
       </motion.g>
       <motion.g animate={ballAnimate} transition={transition}>
         <defs>

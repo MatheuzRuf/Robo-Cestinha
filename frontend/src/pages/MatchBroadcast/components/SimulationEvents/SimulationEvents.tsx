@@ -55,9 +55,7 @@ export function SimulationEvents({
           if (TECHNICAL_EVENTS.has(event.type)) return false;
           if (event.type === 'turnover' && interceptIterations.has(event.iteration)) return false;
           if (RIM_CONTACT_EVENTS.has(event.type)) {
-            return (
-              event.iteration < currentIteration || (isLastFrame && event.iteration <= currentIteration)
-            );
+            return event.iteration < currentIteration || (isLastFrame && event.iteration <= currentIteration);
           }
           return event.iteration <= currentIteration;
         })

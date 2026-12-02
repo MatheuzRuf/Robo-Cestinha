@@ -33,6 +33,9 @@ class MatchSimulation(Base):
     engine_version: Mapped[str | None] = mapped_column(String, nullable=True)
     legends_sides: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     policy_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    commentaries: Mapped[dict[str, list[dict[str, object]]] | None] = mapped_column(
+        JSON, nullable=True
+    )
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

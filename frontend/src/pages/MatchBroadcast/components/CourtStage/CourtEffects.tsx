@@ -51,6 +51,7 @@ export interface StealEffect {
   defenderName: string;
   defenderPos: EffectPosition | null;
   victimName: string;
+  victimPos?: EffectPosition | null;
   teamAbbreviation: string;
 }
 
@@ -62,6 +63,7 @@ export interface InterceptEffect {
   defenderName: string;
   defenderPos: EffectPosition | null;
   passerName: string;
+  passerPos?: EffectPosition | null;
   teamAbbreviation: string;
 }
 
@@ -201,7 +203,13 @@ function ReboundPulse({ effect, catchDelayMs }: { effect: ReboundEffect; catchDe
       <path d={`M ${rim.x} ${rim.y} Q ${midX} ${midY} ${target.x} ${target.y}`} className={styles.reboundArc} />
       <circle cx={target.x} cy={target.y} r={20} className={styles.shockwave} />
       <circle cx={target.x} cy={target.y} r={12} className={`${styles.shockwave} ${styles.shockwaveInner}`} />
-      <CalloutPill x={target.x} y={target.y - 34} label={isOffensive ? 'OREB' : 'DREB'} color={color} delayMs={catchDelayMs} />
+      <CalloutPill
+        x={target.x}
+        y={target.y - 34}
+        label={isOffensive ? 'OREB' : 'DREB'}
+        color={color}
+        delayMs={catchDelayMs}
+      />
     </g>
   );
 }
@@ -209,12 +217,37 @@ function ReboundPulse({ effect, catchDelayMs }: { effect: ReboundEffect; catchDe
 function StealPulse({ effect, delayMs }: { effect: StealEffect; delayMs: number }) {
   const center = effect.defenderPos ? toSvg(effect.defenderPos) : null;
   if (!center) return null;
+  const victim = effect.victimPos ? toSvg(effect.victimPos) : null;
   const style = { '--effect-color': 'var(--color-effect-steal)', '--impact-delay': `${delayMs}ms` } as CSSProperties;
+  const midX = victim ? (victim.x + center.x) / 2 : center.x;
+  const midY = victim ? (victim.y + center.y) / 2 - 20 : center.y - 20;
+
   return (
     <g className={styles.effectLayer} style={style} aria-hidden="true">
-      <circle cx={center.x} cy={center.y} r={16} className={styles.shockwave} />
-      <circle cx={center.x} cy={center.y} r={26} className={styles.softPulse} />
-      <CalloutPill x={center.x} y={center.y - 26} label="STL" color="var(--color-effect-steal)" delayMs={delayMs} />
+      {victim ? (
+        <>
+          <circle cx={victim.x} cy={victim.y} r={17} className={styles.victimFlash} />
+          <path
+            d={`M ${victim.x} ${victim.y} Q ${midX} ${midY} ${center.x} ${center.y}`}
+            className={styles.stealSwipeArc}
+          />
+        </>
+      ) : null}
+      <circle cx={center.x} cy={center.y} r={22} className={styles.turnoverGlow} />
+      <circle cx={center.x} cy={center.y} r={14} className={`${styles.shockwave} ${styles.shockwaveOuter}`} />
+      <circle cx={center.x} cy={center.y} r={9} className={`${styles.shockwave} ${styles.shockwaveInner}`} />
+      {[0, 60, 120, 180, 240, 300].map((angle) => (
+        <line
+          key={`steal-ray-${angle}`}
+          x1={center.x + 12}
+          y1={center.y}
+          x2={center.x + 26}
+          y2={center.y}
+          className={styles.spark}
+          style={{ transform: `rotate(${angle}deg)`, transformOrigin: `${center.x}px ${center.y}px` }}
+        />
+      ))}
+      <CalloutPill x={center.x} y={center.y - 28} label="STEAL" color="var(--color-effect-steal)" delayMs={delayMs} />
     </g>
   );
 }
@@ -222,12 +255,42 @@ function StealPulse({ effect, delayMs }: { effect: StealEffect; delayMs: number 
 function InterceptPulse({ effect, delayMs }: { effect: InterceptEffect; delayMs: number }) {
   const center = effect.defenderPos ? toSvg(effect.defenderPos) : null;
   if (!center) return null;
-  const style = { '--effect-color': 'var(--color-effect-intercept)', '--impact-delay': `${delayMs}ms` } as CSSProperties;
+  const passer = effect.passerPos ? toSvg(effect.passerPos) : null;
+  const style = {
+    '--effect-color': 'var(--color-effect-intercept)',
+    '--impact-delay': `${delayMs}ms`,
+  } as CSSProperties;
+
   return (
     <g className={styles.effectLayer} style={style} aria-hidden="true">
-      <circle cx={center.x} cy={center.y} r={16} className={styles.shockwave} />
-      <circle cx={center.x} cy={center.y} r={26} className={styles.softPulse} />
-      <CalloutPill x={center.x} y={center.y - 26} label="INT" color="var(--color-effect-intercept)" delayMs={delayMs} />
+      {passer ? (
+        <line x1={passer.x} y1={passer.y} x2={center.x} y2={center.y} className={styles.interceptBreakLine} />
+      ) : null}
+      <circle cx={center.x} cy={center.y} r={22} className={styles.turnoverGlow} />
+      <circle cx={center.x} cy={center.y} r={14} className={`${styles.shockwave} ${styles.shockwaveOuter}`} />
+      <circle cx={center.x} cy={center.y} r={9} className={`${styles.shockwave} ${styles.shockwaveInner}`} />
+      <g className={styles.interceptCross} style={{ transformOrigin: `${center.x}px ${center.y}px` }}>
+        <line x1={center.x - 11} y1={center.y - 11} x2={center.x + 11} y2={center.y + 11} />
+        <line x1={center.x + 11} y1={center.y - 11} x2={center.x - 11} y2={center.y + 11} />
+      </g>
+      {[45, 135, 225, 315].map((angle) => (
+        <line
+          key={`int-ray-${angle}`}
+          x1={center.x + 14}
+          y1={center.y}
+          x2={center.x + 28}
+          y2={center.y}
+          className={styles.spark}
+          style={{ transform: `rotate(${angle}deg)`, transformOrigin: `${center.x}px ${center.y}px` }}
+        />
+      ))}
+      <CalloutPill
+        x={center.x}
+        y={center.y - 28}
+        label="INTERCEPT"
+        color="var(--color-effect-intercept)"
+        delayMs={delayMs}
+      />
     </g>
   );
 }
@@ -289,6 +352,7 @@ interface EffectBannerCopy {
   key: string;
   tag: string;
   player: string;
+  teamAbbreviation?: string | null;
   assist?: string | null;
   tone: 'three' | 'score' | 'oreb' | 'dreb' | 'steal' | 'intercept' | 'foul' | 'miss';
   Icon: LucideIcon;
@@ -304,6 +368,7 @@ export function describeEffect(
       key: `score-${effect.sequence}`,
       tag: t(three ? 'match_broadcast.effects.tag_3pt' : 'match_broadcast.effects.tag_2pt'),
       player: effect.shooterName,
+      teamAbbreviation: effect.teamAbbreviation,
       assist: effect.assistName,
       tone: three ? 'three' : 'score',
       Icon: three ? Flame : CircleDot,
@@ -315,6 +380,7 @@ export function describeEffect(
       key: `rebound-${effect.sequence}`,
       tag: t(off ? 'match_broadcast.effects.tag_oreb' : 'match_broadcast.effects.tag_dreb'),
       player: effect.playerName,
+      teamAbbreviation: effect.teamAbbreviation,
       tone: off ? 'oreb' : 'dreb',
       Icon: off ? ArrowUpCircle : Shield,
     };
@@ -324,6 +390,7 @@ export function describeEffect(
       key: `steal-${effect.sequence}`,
       tag: t('match_broadcast.effects.tag_steal'),
       player: effect.defenderName,
+      teamAbbreviation: effect.teamAbbreviation,
       tone: 'steal',
       Icon: Zap,
     };
@@ -333,6 +400,7 @@ export function describeEffect(
       key: `intercept-${effect.sequence}`,
       tag: t('match_broadcast.effects.tag_intercept'),
       player: effect.defenderName,
+      teamAbbreviation: effect.teamAbbreviation,
       tone: 'intercept',
       Icon: Zap,
     };
@@ -342,11 +410,18 @@ export function describeEffect(
       key: `foul-${effect.sequence}`,
       tag: t('match_broadcast.effects.tag_foul'),
       player: effect.playerName,
+      teamAbbreviation: effect.teamAbbreviation,
       tone: 'foul',
       Icon: AlertTriangle,
     };
   }
-  return { key: `miss-${effect.sequence}`, tag: t('match_broadcast.effects.missed'), player: '', tone: 'miss', Icon: CircleDot };
+  return {
+    key: `miss-${effect.sequence}`,
+    tag: t('match_broadcast.effects.missed'),
+    player: '',
+    tone: 'miss',
+    Icon: CircleDot,
+  };
 }
 
 export function CourtEffectBanner({ effect, durationMs }: { effect: FrameEffect; durationMs: number }) {
@@ -368,13 +443,14 @@ export function CourtEffectBanner({ effect, durationMs }: { effect: FrameEffect;
     <div
       key={copy.key}
       className={`${styles.banner} ${toneClass}`.trim()}
-      style={{ '--banner-duration': `${Math.max(700, Math.round(durationMs * 1.1))}ms` } as CSSProperties}
+      style={{ '--banner-duration': `${Math.max(1400, Math.round(durationMs))}ms` } as CSSProperties}
       role="status"
     >
       <span className={styles.bannerIcon}>
-        <Icon size={14} aria-hidden="true" />
+        <Icon size={18} aria-hidden="true" />
       </span>
       <span className={styles.bannerTag}>{copy.tag}</span>
+      {copy.teamAbbreviation ? <span className={styles.bannerTeam}>{copy.teamAbbreviation}</span> : null}
       {copy.player ? <span className={styles.bannerPlayer}>{copy.player}</span> : null}
       {copy.assist ? (
         <span className={styles.bannerAssist}>{t('match_broadcast.effects.assist_tag', { player: copy.assist })}</span>

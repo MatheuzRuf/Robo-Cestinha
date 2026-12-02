@@ -141,8 +141,6 @@ async def get_simulation(
             match_id=match_id,
         )
     except SimulationNotFoundError as error:
-        raise HTTPException(
-            status_code=404, detail="simulation_not_found"
-        ) from error
+        raise HTTPException(status_code=404, detail="simulation_not_found") from error
 
     return _build_response(result)

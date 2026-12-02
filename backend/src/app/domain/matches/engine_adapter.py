@@ -9,14 +9,24 @@ from app.data_ingestion.schemas import PlayerAttributes, TeamStats
 from app.data_ingestion.schemas import Team as EngineTeam
 from app.domain.matches.types import EngineIdMap, MatchContext, MatchSimulationResult
 from app.engine.entities import LiveTeam
+from app.engine.grid import (
+    COURT_HEIGHT_FT,
+    COURT_WIDTH_FT,
+)
+from app.engine.grid import (
+    GRID_HEIGHT as ENGINE_GRID_HEIGHT,
+)
+from app.engine.grid import (
+    GRID_WIDTH as ENGINE_GRID_WIDTH,
+)
 from app.engine.match_runner import MatchRunner
 from app.engine.rl_policy import load_trained_legends_policy
 from app.engine.schemas import EngineSimulationResult, SimulationEvent, SimulationFrame
 
-GRID_WIDTH = 9.0
-GRID_HEIGHT = 4.0
-COURT_WIDTH = 94.0
-COURT_HEIGHT = 50.0
+GRID_WIDTH = float(ENGINE_GRID_WIDTH - 1)
+GRID_HEIGHT = float(ENGINE_GRID_HEIGHT - 1)
+COURT_WIDTH = COURT_WIDTH_FT
+COURT_HEIGHT = COURT_HEIGHT_FT
 
 
 class MatchEngineAdapter:

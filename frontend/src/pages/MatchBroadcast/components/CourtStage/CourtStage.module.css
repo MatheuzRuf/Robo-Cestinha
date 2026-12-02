@@ -4,55 +4,92 @@
   min-height: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: clamp(var(--space-1), 1.2vh, var(--space-4));
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2) var(--space-2);
   overflow: hidden;
+  display: grid;
+  grid-template-rows: 38px minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.stageTopBar {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+}
+
+.stageTopLeft {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.stageBannerSlot {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-height: 36px;
+}
+
+.stageTopRight {
+  min-width: 0;
 }
 
 .staminaLegend {
-  position: absolute;
-  z-index: 1;
-  left: var(--space-3);
-  bottom: var(--space-2);
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-header-background);
-  backdrop-filter: blur(6px);
   color: var(--color-text-muted);
-  font: 700 0.65rem var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font: 600 0.7rem var(--font-body);
   pointer-events: none;
+  white-space: nowrap;
 }
 
 .staminaLegendTitle {
-  color: var(--color-text);
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  font-size: 0.64rem;
+  letter-spacing: 0.06em;
+  opacity: 0.8;
 }
 
 .staminaLegendItem {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 4px;
 }
 
-.staminaLegendDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.staminaLegendSwatch {
+  width: 10px;
+  height: 4px;
+  border-radius: 99px;
 }
 
-.stage svg {
+.svgCanvas {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.svgCanvas svg {
   display: block;
   width: 100%;
   height: 100%;
-  /* The grid allocates the available viewport height; preserve the court
-     aspect ratio while fitting both dimensions of that space. */
   max-height: 100%;
+}
+
+@media (max-width: 820px) {
+  .stageTopBar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stageTopLeft,
+  .stageTopRight {
+    display: none;
+  }
 }

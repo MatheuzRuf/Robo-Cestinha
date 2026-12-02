@@ -36,6 +36,7 @@ interface RankedFact extends CommentaryFact {
 }
 
 const GAME_DURATION_SECONDS = 48 * 60;
+const ONE_SHOT_FACT_KINDS = new Set<CommentaryFactKind>(['top', 'foulTrouble']);
 const COOLDOWN_SECONDS: Partial<Record<CommentaryFactKind, number>> = {
   cold: 15,
   close: 15,
@@ -315,7 +316,7 @@ export class FactExtractor {
 
     const selected = candidates
       .filter((fact) => fact.text !== previousTopFact?.text)
-      .filter((fact) => !this.emittedFacts.has(fact.key))
+      .filter((fact) => !ONE_SHOT_FACT_KINDS.has(fact.kind) || !this.emittedFacts.has(fact.key))
       .filter((fact) => this.isOutsideCooldown(fact.kind, currentFrame, totalFrames))
       .filter((fact) => fact.kind !== 'milestone' || !this.emittedMilestones.has(fact.text))
       .sort(
@@ -324,7 +325,7 @@ export class FactExtractor {
       )
       .slice(0, FactExtractor.MAX_FACTS);
     for (const fact of selected) {
-      this.emittedFacts.add(fact.key);
+      if (ONE_SHOT_FACT_KINDS.has(fact.kind)) this.emittedFacts.add(fact.key);
       this.lastEmittedFrame[fact.kind] = currentFrame;
       if (fact.kind === 'milestone') this.emittedMilestones.add(fact.text);
       if (fact.kind === 'cold') {

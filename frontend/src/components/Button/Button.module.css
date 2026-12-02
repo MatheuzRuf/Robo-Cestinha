@@ -19,9 +19,9 @@
     box-shadow 140ms ease;
 }
 
-.button:hover {
-  border-color: var(--color-primary-hover);
-  background: var(--color-border);
+.button:hover:not(:disabled) {
+  border-color: var(--color-border-input);
+  background: color-mix(in srgb, var(--color-surface-raised) 82%, var(--color-border));
 }
 
 .button:active:not(:disabled) {
@@ -29,11 +29,12 @@
 }
 
 .sm {
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  gap: var(--space-1);
+  min-height: 30px;
+  padding: 0 var(--space-2);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  gap: 5px;
 }
 
 .button:focus-visible {

@@ -117,10 +117,22 @@ export function Court({
       />
 
       {/* Free-throw circles: solid outer semicircle + dashed inner arc. */}
-      <path d={`M ${keyLength} ${midY - freeThrowR} A ${freeThrowR} ${freeThrowR} 0 0 1 ${keyLength} ${midY + freeThrowR}`} className={styles.line} />
-      <path d={`M ${keyLength} ${midY - freeThrowR + 9} A ${freeThrowR - 9} ${freeThrowR - 9} 0 0 1 ${keyLength} ${midY + freeThrowR - 9}`} className={`${styles.line} ${styles.dashedLine}`} />
-      <path d={`M ${w - keyLength} ${midY - freeThrowR} A ${freeThrowR} ${freeThrowR} 0 0 0 ${w - keyLength} ${midY + freeThrowR}`} className={styles.line} />
-      <path d={`M ${w - keyLength} ${midY - freeThrowR + 9} A ${freeThrowR - 9} ${freeThrowR - 9} 0 0 0 ${w - keyLength} ${midY + freeThrowR - 9}`} className={`${styles.line} ${styles.dashedLine}`} />
+      <path
+        d={`M ${keyLength} ${midY - freeThrowR} A ${freeThrowR} ${freeThrowR} 0 0 1 ${keyLength} ${midY + freeThrowR}`}
+        className={styles.line}
+      />
+      <path
+        d={`M ${keyLength} ${midY - freeThrowR + 9} A ${freeThrowR - 9} ${freeThrowR - 9} 0 0 1 ${keyLength} ${midY + freeThrowR - 9}`}
+        className={`${styles.line} ${styles.dashedLine}`}
+      />
+      <path
+        d={`M ${w - keyLength} ${midY - freeThrowR} A ${freeThrowR} ${freeThrowR} 0 0 0 ${w - keyLength} ${midY + freeThrowR}`}
+        className={styles.line}
+      />
+      <path
+        d={`M ${w - keyLength} ${midY - freeThrowR + 9} A ${freeThrowR - 9} ${freeThrowR - 9} 0 0 0 ${w - keyLength} ${midY + freeThrowR - 9}`}
+        className={`${styles.line} ${styles.dashedLine}`}
+      />
 
       {/* Restricted-area arcs with horizontal stems. */}
       <path
@@ -145,12 +157,20 @@ export function Court({
       {/* Free-throw lane rebound blocks / hash marks. */}
       {laneHashXs.map((x, i) => (
         <g key={`lh${i}`}>
-          <path d={`M ${x} ${midY - keyHalfWidth} V ${midY - keyHalfWidth - 8} M ${x} ${midY + keyHalfWidth} V ${midY + keyHalfWidth + 8}`} className={`${styles.line} ${i === 0 ? styles.neutralZoneBlock : ''}`} strokeWidth={i === 0 ? 4 : 2.2} />
+          <path
+            d={`M ${x} ${midY - keyHalfWidth} V ${midY - keyHalfWidth - 8} M ${x} ${midY + keyHalfWidth} V ${midY + keyHalfWidth + 8}`}
+            className={`${styles.line} ${i === 0 ? styles.neutralZoneBlock : ''}`}
+            strokeWidth={i === 0 ? 4 : 2.2}
+          />
         </g>
       ))}
       {laneHashXsRight.map((x, i) => (
         <g key={`lhr${i}`}>
-          <path d={`M ${x} ${midY - keyHalfWidth} V ${midY - keyHalfWidth - 8} M ${x} ${midY + keyHalfWidth} V ${midY + keyHalfWidth + 8}`} className={`${styles.line} ${i === 0 ? styles.neutralZoneBlock : ''}`} strokeWidth={i === 0 ? 4 : 2.2} />
+          <path
+            d={`M ${x} ${midY - keyHalfWidth} V ${midY - keyHalfWidth - 8} M ${x} ${midY + keyHalfWidth} V ${midY + keyHalfWidth + 8}`}
+            className={`${styles.line} ${i === 0 ? styles.neutralZoneBlock : ''}`}
+            strokeWidth={i === 0 ? 4 : 2.2}
+          />
         </g>
       ))}
 
@@ -158,22 +178,18 @@ export function Court({
       <path d={`M ${coachingHashX} 0 V 30 M ${coachingHashX} ${h} V ${h - 30}`} className={styles.line} />
       <path d={`M ${coachingHashXRight} 0 V 30 M ${coachingHashXRight} ${h} V ${h - 30}`} className={styles.line} />
       {/* Baseline lower-defensive-box ticks. */}
-      <path d={`M ${keyLength} 0 H ${keyLength + 30} M ${keyLength} ${h} H ${keyLength + 30}`} className={styles.line} />
-      <path d={`M ${w - keyLength} 0 H ${w - keyLength - 30} M ${w - keyLength} ${h} H ${w - keyLength - 30}`} className={styles.line} />
+      <path
+        d={`M ${keyLength} 0 H ${keyLength + 30} M ${keyLength} ${h} H ${keyLength + 30}`}
+        className={styles.line}
+      />
+      <path
+        d={`M ${w - keyLength} 0 H ${w - keyLength - 30} M ${w - keyLength} ${h} H ${w - keyLength - 30}`}
+        className={styles.line}
+      />
 
       {/* Full basket assemblies. */}
-      <Basket
-        side="left"
-        madeBasketSide={madeBasketSide}
-        pulseDelayMs={basketPulseDelayMs}
-        hoopX={hoopLeft.cx}
-      />
-      <Basket
-        side="right"
-        madeBasketSide={madeBasketSide}
-        pulseDelayMs={basketPulseDelayMs}
-        hoopX={hoopRight.cx}
-      />
+      <Basket side="left" madeBasketSide={madeBasketSide} pulseDelayMs={basketPulseDelayMs} hoopX={hoopLeft.cx} />
+      <Basket side="right" madeBasketSide={madeBasketSide} pulseDelayMs={basketPulseDelayMs} hoopX={hoopRight.cx} />
     </g>
   );
 }

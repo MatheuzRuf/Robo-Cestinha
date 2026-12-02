@@ -4,7 +4,92 @@
   flex-direction: column;
   gap: var(--space-4);
   margin: 0 auto;
-  padding: var(--space-6) 0 var(--space-8);
+  padding: var(--space-4) 0 var(--space-8);
+}
+
+.matchHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.matchHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.matchScoreStrip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.matchHeaderTeam {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.matchHeaderHome {
+  border-inline-start: 3px solid var(--color-team-blue);
+}
+
+.matchHeaderAway {
+  border-inline-end: 3px solid var(--color-team-red);
+}
+
+.matchHeaderWinner {
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-raised));
+  border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
+}
+
+.matchHeaderLogo {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+}
+
+.matchHeaderTeamName {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.matchHeaderScore {
+  font: 800 1.25rem var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--color-text);
+}
+
+.matchHeaderWinner .matchHeaderScore {
+  color: var(--color-primary);
+}
+
+.matchHeaderBadge {
+  padding: 3px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .awardsSection {
@@ -259,12 +344,18 @@
   font-weight: 700;
 }
 
+.courtHeatmapWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .court {
   display: block;
   width: 100%;
   max-height: 360px;
   border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
+  background: var(--color-bg);
 }
 
 .largeCourt {
@@ -274,28 +365,213 @@
 }
 
 .courtSurface {
-  fill: var(--color-surface-raised);
+  fill: color-mix(in srgb, var(--color-court-wood) 15%, var(--color-surface-raised));
   stroke: var(--color-border);
   stroke-width: 2;
+}
+
+.courtLinesGroup {
+  pointer-events: none;
+}
+
+.courtBoundary {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 2.2;
+  opacity: 0.55;
 }
 
 .courtLine {
   fill: none;
   stroke: var(--color-text-muted);
-  stroke-width: 2;
-  opacity: 0.6;
+  stroke-width: 1.8;
+  opacity: 0.52;
 }
 
-.heatCell {
-  fill: var(--color-primary);
-  filter: blur(var(--space-3));
+.courtPaint {
+  fill: color-mix(in srgb, var(--color-primary) 7%, transparent);
+  stroke: var(--color-text-muted);
+  stroke-width: 1.8;
+  stroke-opacity: 0.52;
+}
+
+.courtBackboard {
+  stroke: var(--color-text);
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0.72;
+}
+
+.courtRim {
+  fill: none;
+  stroke: var(--color-court-rim);
+  stroke-width: 2.5;
+}
+
+.shotMadeMarker circle {
+  fill: var(--color-success);
+  stroke: var(--color-bg);
+  stroke-width: 2;
+  cursor: pointer;
+}
+
+.shotMissedBg {
+  fill: color-mix(in srgb, var(--color-bg) 78%, transparent);
+  stroke: rgba(239, 68, 68, 0.45);
+  stroke-width: 1.2;
+}
+
+.shotMissedMarker line {
+  stroke: #ef4444;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.heatmapLegendBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+}
+
+.thermalLegend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.thermalGradient {
+  display: inline-block;
+  width: 112px;
+  height: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.22) 0%, #f59e0b 38%, #f97316 70%, #dc2626 100%);
+}
+
+.shotLegend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.shotLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.shotLegendMadeDot {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--color-success);
+}
+
+.shotLegendMissedMark {
+  color: #ef4444;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.attackDirectionBadge {
+  margin-inline-start: auto;
+  padding: 2px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: 600 0.7rem var(--font-mono);
 }
 
 .dataNote {
-  margin: 0;
+  margin: var(--space-3) 0 0;
   color: var(--color-text-muted);
   font-size: 0.75rem;
   line-height: 1.5;
+}
+
+.boxScoreCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.boxScoreToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.teamFilterGroup,
+.heatmapModeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  flex-shrink: 0;
+}
+
+.filterPill {
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.filterPill:hover {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.filterPillActive {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+}
+
+.filterPillActive:hover {
+  background: var(--color-primary-hover);
+  color: var(--color-text-inverse);
+}
+
+.filterPill:focus-visible,
+.playerSwitchPill:focus-visible,
+.sortButton:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.boxScoreHint {
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
 }
 
 .playerTable {
@@ -316,20 +592,213 @@
   background: var(--color-surface-raised);
 }
 
+.numericCol {
+  text-align: right;
+}
+
+.sortButton {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sortButton:hover {
+  color: var(--color-text);
+}
+
+.sortButtonActive {
+  color: var(--color-primary);
+}
+
+.clickableRow {
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
 .playerTable tbody tr:nth-child(even) {
   background: var(--color-bg);
 }
 
 .playerTable tbody tr:hover {
-  background: var(--color-surface-raised);
+  background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface-raised));
 }
 
 .playerTable tbody tr:last-child td {
   border-bottom: 0;
 }
 
+.tablePlayerCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tablePlayerAvatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+}
+
+.tablePlayerAvatar img {
+  object-fit: cover;
+  object-position: center 15%;
+}
+
+.tablePlayerMeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tablePlayerMeta strong {
+  color: var(--color-text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.tablePlayerSub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+}
+
+.teamChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  font: 700 0.65rem var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+.teamChipHome {
+  background: color-mix(in srgb, var(--color-team-blue) 18%, transparent);
+  color: var(--color-team-blue);
+}
+
+.teamChipAway {
+  background: color-mix(in srgb, var(--color-team-red) 18%, transparent);
+  color: var(--color-team-red);
+}
+
+.pointsCell {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.statLeader {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.statMuted {
+  color: var(--color-text-muted);
+  opacity: 0.55;
+}
+
+.totalsRow td {
+  border-top: 2px solid var(--color-border);
+  border-bottom: 0;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .heatmapContainer {
   padding: var(--space-4);
+}
+
+.playerSwitcherStrip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.playerSwitcherList {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.playerSwitchPill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.playerSwitchPill:hover {
+  border-color: var(--color-border-input);
+  color: var(--color-text);
+}
+
+.playerSwitchHome {
+  border-inline-start: 3px solid var(--color-team-blue);
+}
+
+.playerSwitchAway {
+  border-inline-start: 3px solid var(--color-team-red);
+}
+
+.playerSwitchPillActive {
+  border-color: var(--color-primary);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.playerSwitchAvatar {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+}
+
+.playerSwitchAvatar img {
+  object-fit: cover;
+  object-position: center 15%;
 }
 
 .heatmapLayout {
@@ -451,9 +920,15 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-muted);
-  font: 700 0.75rem var(--font-mono);
-  letter-spacing: 0.04em;
+  font-family: var(--font-body);
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
 }
 
 .statsTab[aria-selected='true'] {
@@ -996,10 +1471,15 @@
   }
 
   .playerTable,
-  .playerTable tbody {
+  .playerTable tbody,
+  .playerTable tfoot {
     display: block;
     width: 100%;
     min-width: 0;
+  }
+
+  .playerTable tfoot {
+    margin-top: var(--space-3);
   }
 
   .playerTable thead {
@@ -1078,31 +1558,35 @@
     padding: var(--space-3);
   }
 
-  .playerDetails > button {
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
-
   .detailPortrait {
     grid-column: 1;
-    grid-row: 2 / span 3;
+    grid-row: 1 / span 2;
     height: 100%;
     aspect-ratio: auto;
   }
 
   .detailPlayerName {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 1;
   }
 
   .detailTeam {
     grid-column: 2;
-    grid-row: 3;
+    grid-row: 2;
   }
 
   .detailStats {
     grid-column: 1 / -1;
-    grid-row: 5;
+    grid-row: 3;
+  }
+
+  .matchHeader {
+    padding: var(--space-3);
+  }
+
+  .matchScoreStrip {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 
@@ -1113,5 +1597,9 @@
 
   .detailStats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .attackDirectionBadge {
+    margin-inline-start: 0;
   }
 }

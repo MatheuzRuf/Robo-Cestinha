@@ -22,7 +22,9 @@ export function SegmentedControl({
   hideLabel = false,
 }: SegmentedControlProps) {
   return (
-    <div className={`${styles.root} ${layout === 'inline' ? styles.inline : ''} ${size === 'sm' ? styles.sm : ''}`.trim()}>
+    <div
+      className={`${styles.root} ${layout === 'inline' ? styles.inline : ''} ${size === 'sm' ? styles.sm : ''}`.trim()}
+    >
       {hideLabel ? null : <div className={styles.label}>{label}</div>}
       <div className={styles.group} role="group" aria-label={label}>
         {options.map((option) => (

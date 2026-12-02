@@ -78,9 +78,7 @@ class FakeAdapter:
         return self.engine.model_copy(
             update={
                 "legends_sides": legends_sides or [],
-                "policy_version": "legends-ev-v1"
-                if legends_sides
-                else "heuristic-v1",
+                "policy_version": "legends-ev-v1" if legends_sides else "heuristic-v1",
             }
         )
 

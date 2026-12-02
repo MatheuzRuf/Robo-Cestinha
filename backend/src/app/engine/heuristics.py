@@ -14,6 +14,7 @@ from app.engine.grid import (
     DIRECTION_VECTORS,
     MAX_NORMAL_SHOT_RANGE_FT,
     ON_BALL_STEAL_MAX_DIST,
+    PASS_DIRECT_BLOCK_DIST,
     PASS_INTERCEPT_MAX_DIST,
     REBOUND_MAX_CELLS,
     THREE_POINT_RADIUS_FT,
@@ -22,7 +23,7 @@ from app.engine.grid import (
     distance_to_hoop_ft,
     get_target_rim,
     is_three_pointer,
-    point_to_segment_distance,
+    point_to_segment_projection,
 )
 
 
@@ -126,25 +127,29 @@ def resolve_pass_outcome(
         safety_boost: Reduz a chance de interceptação; usada na reposição para
             garantir no mínimo ~95% de sucesso (erro com piso de 5%).
     """
-    lane_defenders = [
-        (
-            d,
-            point_to_segment_distance(
-                d.court_pos, passer.court_pos, receiver.court_pos
-            ),
+    lane_defenders: list[tuple[LivePlayer, float, bool]] = []
+    for defender in defending_team.get_on_court_players():
+        dist, t = point_to_segment_projection(
+            defender.court_pos, passer.court_pos, receiver.court_pos
         )
-        for d in defending_team.get_on_court_players()
-        if point_to_segment_distance(d.court_pos, passer.court_pos, receiver.court_pos)
-        <= PASS_INTERCEPT_MAX_DIST
-    ]
+        if dist > PASS_INTERCEPT_MAX_DIST:
+            continue
+        if t < 0.05:
+            continue
+        if t > 0.95 and dist > 0.75:
+            continue
+        is_direct_block = dist <= PASS_DIRECT_BLOCK_DIST and 0.05 <= t <= 0.95
+        lane_defenders.append((defender, dist, is_direct_block))
+
     if not lane_defenders:
         return True, None
 
+    direct_blockers = [(d, dist) for d, dist, direct in lane_defenders if direct]
     lane_pressure = sum(
-        d.attributes.steal_rate / (0.5 + dist) for d, dist in lane_defenders
+        d.attributes.steal_rate / (0.5 + dist) for d, dist, _ in lane_defenders
     )
     pass_dist = passer.court_pos.distance_to(receiver.court_pos)
-    len_factor = 1.0 + max(0.0, pass_dist - 2.0) * 0.12
+    len_factor = 1.0 + max(0.0, pass_dist - 2.5) * 0.09
     p_turnover = min(
         0.32,
         max(
@@ -152,16 +157,23 @@ def resolve_pass_outcome(
             (passer.attributes.turnover_rate * 0.45 + lane_pressure * 1.1) * len_factor,
         ),
     )
+    if direct_blockers:
+        direct_pressure = sum(
+            0.38 + d.attributes.steal_rate * 4.0 for d, _ in direct_blockers
+        )
+        p_turnover = min(0.75, max(p_turnover, 0.35 + direct_pressure * 0.5))
+
     if safety_boost:
         p_turnover = min(0.05, p_turnover * (1.0 - min(1.0, safety_boost)))
 
     if rng.random() < p_turnover:
         steal_weights = [
-            max(0.005, d.attributes.steal_rate) / (0.5 + dist)
-            for d, dist in lane_defenders
+            (max(0.005, d.attributes.steal_rate) / (0.5 + dist))
+            * (3.0 if direct else 1.0)
+            for d, dist, direct in lane_defenders
         ]
         stealer = rng.choices(
-            [d for d, _ in lane_defenders], weights=steal_weights, k=1
+            [d for d, _, _ in lane_defenders], weights=steal_weights, k=1
         )[0]
         return False, stealer
 
@@ -361,9 +373,8 @@ def expected_shot_points(
     shot_position = position or shooter.court_pos
     is_team_a = game_state.is_attacking_team_home()
     is_three = is_three_pointer(shot_position, is_team_a)
-    dist_ft = distance_to_hoop_ft(shot_position, is_team_a)
     points = 3 if is_three else 2
-    return points * shot_make_probability(shooter, is_three, game_state, dist_ft)
+    return points * shot_make_probability(shooter, is_three, game_state)
 
 
 def resolve_shot(

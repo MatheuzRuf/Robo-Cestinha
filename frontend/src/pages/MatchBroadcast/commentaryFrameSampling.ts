@@ -1,9 +1,6 @@
 const LLM_LINES_PER_GAME = 12;
 
-export function sampleCommentaryFrames(
-  frames: readonly number[],
-  totalFrames: number = frames.at(-1) ?? 0,
-): number[] {
+export function sampleCommentaryFrames(frames: readonly number[], totalFrames: number = frames.at(-1) ?? 0): number[] {
   const sortedFrames = [...new Set(frames)].sort((first, second) => first - second);
   if (sortedFrames.length === 0) return [];
 
@@ -26,16 +23,13 @@ export function sampleCommentaryFrames(
   return [...selected].sort((first, second) => first - second);
 }
 
-export function interleaveFallbackFrames(
-  llmFrames: readonly number[],
-  totalFrames: number,
-): number[] {
+export function interleaveFallbackFrames(llmFrames: readonly number[], totalFrames: number): number[] {
   const orderedFrames = [...new Set(llmFrames)].sort((first, second) => first - second);
   const fallbackFrames = orderedFrames.map((frame, index) => {
     const nextFrame = orderedFrames[index + 1] ?? totalFrames;
     return Math.round((frame + nextFrame) / 2);
   });
-  return [...new Set(
-    fallbackFrames.filter((frame, index) => frame > orderedFrames[index] && !orderedFrames.includes(frame)),
-  )];
+  return [
+    ...new Set(fallbackFrames.filter((frame, index) => frame > orderedFrames[index] && !orderedFrames.includes(frame))),
+  ];
 }

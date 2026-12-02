@@ -7,9 +7,13 @@ import http.client
 import json
 import logging
 import re
-from typing import Literal
+import uuid
+from typing import TYPE_CHECKING, Literal
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+if TYPE_CHECKING:
+    from app.domain.matches.repository import MatchRepository
 
 logger = logging.getLogger(__name__)
 
@@ -20,28 +24,31 @@ _TIMEOUT_SECONDS = 20
 _RECENT_EVENT_WINDOW_SIZE = 10
 _RECENT_COMMENTARY_WINDOW_SIZE = 3
 _DEFAULT_TEMPERATURE = 0.85
-_DEFAULT_MAX_TOKENS = 600
+_DEFAULT_MAX_TOKENS = 900
 _SYSTEM_PROMPT = (
-    "Persona: You are an excited basketball commentator writing one live chat "
-    "line that will be read aloud by TTS. Use no emoji, markdown, hashtags, or "
-    "chat abbreviations. "
-    "Input: f/tf are current/total frames; ev contains the last 10 events; st "
-    "contains cumulative stats; fx contains ranked facts, most important first; "
-    "recent_commentary contains your last three lines. "
+    "Persona: You are an excited courtside basketball broadcaster writing one "
+    "live play-by-play line that will be read aloud by TTS. Sound vivid, "
+    "energetic, and natural. Use no emoji, markdown, hashtags, or chat "
+    "abbreviations. "
+    "Input: f/tf are current/total progress markers; ev contains the last 10 "
+    "events (p is acting player, d is optional assist/victim detail); st "
+    "contains cumulative stats (sc.h/sc.a are home/away scores and teams.h/teams.a "
+    "give the real team names when provided); fx contains ranked facts, most "
+    "important first; recent_commentary contains your last three lines. "
     "Rule 1: If fx is non-empty, the line must describe fx[0]. Use only fx[0] "
     "for its main angle. Mention a player's cumulative total only when fx[0] "
     "supports a scoring milestone. Repeat supplied numbers exactly. "
     "Rule 2: Never restate the newest event alone. A routine score, steal, or "
     "turnover is not the story. When fx is empty, describe a supported trend in "
-    "ev rather than its last item. "
+    "ev or the score battle using real team names rather than just its last item. "
     "Rule 3: Avoid formulaic event recaps and canned constructions. Do not attach "
     "a player's cumulative total to their scoring event. "
     "Rule 4: At f >= 0.9*tf, use high-stakes language. Mention no clock unless "
     "tf-f <= 60. "
     "Rule 5: Do not share four consecutive words with recent_commentary and do "
     "not begin with the same two words as any of those lines. "
-    "Rule 6: Write exactly one sentence, at most 20 words, with no quotation "
-    "marks or doubled punctuation. "
+    "Rule 6: Write exactly one punchy sentence, at most 20 words, with no "
+    "quotation marks or doubled punctuation. "
     "Prefer a team storyline — a run, a streak, a drought, a milestone — over the single latest event, whenever the facts include one. "
     "Never use the words 'frame' or 'frames'. Use minutes, quarters, or 'crunch time'. "
     "Vary sentence openings. Don't always start with the player's name. "
@@ -49,12 +56,12 @@ _SYSTEM_PROMPT = (
     "BAD: Routine score recap with a player's ordinary total. "
     "GOOD: The home side has a 9-point unanswered run, shifting momentum. "
     "BAD: A lone turnover repeated without game context. "
-    "GOOD: The visiting side has changed the lead three times in 15 frames. "
+    "GOOD: The visiting side has changed the lead three times in the last few minutes. "
     "Output only a valid JSON array with one object per input, each shaped exactly "
     'as {"f": frame_number, "c": "one sentence"}. Preserve every input f exactly '
-    "and keep the same order. No extra keys or text. Never invent players, "
-    "events, numbers, or statistics. Use only evidence in the corresponding "
-    "snapshot. Keep all commentary in the requested locale."
+    "and keep the same order. No extra keys, code fences, or text. Never invent "
+    "players, events, numbers, or statistics. Use only evidence in the "
+    "corresponding snapshot. Keep all commentary in the requested locale."
 )
 _LANGUAGE_INSTRUCTIONS: dict[CommentaryLocale, str] = {
     "en-US": "Write every commentary line in English.",
@@ -68,7 +75,50 @@ _BATCH_SIZE = 10
 
 
 class CommentaryService:
-    """Request short commentary completions from Pollinations."""
+    """Request short commentary completions from Pollinations with optional DB cache."""
+
+    def __init__(self, match_repository: MatchRepository | None = None) -> None:
+        """Initialize the service with an optional repository for caching.
+
+        Args:
+            match_repository: Repository used to read and persist cached lines.
+        """
+
+        self._match_repository = match_repository
+
+    async def generate_or_load_batch(
+        self,
+        snapshots: list[dict[str, object]],
+        recent_commentary: list[str] | None = None,
+        locale: CommentaryLocale = "en-US",
+        match_id: uuid.UUID | None = None,
+    ) -> list[dict[str, object]]:
+        """Return cached commentary for a match when available, else generate and cache.
+
+        Args:
+            snapshots: Ordered snapshots from a completed simulation.
+            recent_commentary: Most recent lines sent before these snapshots.
+            locale: Target commentary language.
+            match_id: Optional match identifier enabling PostgreSQL caching.
+
+        Returns:
+            Frame-indexed commentary results matching the requested snapshots.
+        """
+
+        if match_id is not None and self._match_repository is not None:
+            cached = await self._match_repository.get_cached_commentary(
+                match_id, locale
+            )
+            if cached is not None:
+                return cached
+
+        generated = await self.generate_batch(snapshots, recent_commentary, locale)
+
+        if match_id is not None and self._match_repository is not None:
+            await self._match_repository.save_cached_commentary(
+                match_id, locale, generated
+            )
+        return generated
 
     async def generate_batch(
         self,
@@ -243,7 +293,7 @@ class CommentaryService:
 
         try:
             content = completion["choices"][0]["message"]["content"]
-            generated = json.loads(content)
+            generated = _parse_json_array(content)
         except (KeyError, IndexError, TypeError, json.JSONDecodeError):
             logger.warning("Commentary provider returned an invalid batch.")
             return []
@@ -252,6 +302,24 @@ class CommentaryService:
             logger.warning("Commentary provider returned an invalid batch.")
             return []
         return generated
+
+
+def _parse_json_array(content: object) -> object:
+    """Parse a JSON array from LLM output, stripping optional markdown fences."""
+    if not isinstance(content, str):
+        raise TypeError("Expected string content")
+    cleaned = content.strip()
+    fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fence_match:
+        cleaned = fence_match.group(1).strip()
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("[")
+        end = cleaned.rfind("]")
+        if start != -1 and end > start:
+            return json.loads(cleaned[start : end + 1])
+        raise
 
 
 def _normalize_commentary(content: str) -> str | None:

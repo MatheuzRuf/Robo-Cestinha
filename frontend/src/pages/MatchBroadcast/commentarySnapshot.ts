@@ -23,12 +23,20 @@ export interface CommentarySnapshot {
   ev: CommentaryEventSnapshot[];
   st: {
     sc: { h: number; a: number };
+    teams?: { h: string; a: string };
     tf: Record<string, number>;
     pp: Record<string, number>;
     pf: Record<string, number>;
   };
   facts: readonly CommentaryFact[];
   topFact: CommentaryFact | null;
+}
+
+export interface FallbackContext {
+  homeTeamName: string;
+  awayTeamName: string;
+  homeScore: number;
+  awayScore: number;
 }
 
 const eventTypeLabels: Record<string, string> = {
@@ -38,6 +46,7 @@ const eventTypeLabels: Record<string, string> = {
   turnover: 'Turnover',
   steal: 'Steal',
   pass_intercepted: 'Steal',
+  rebound: 'Rebound',
   block: 'Block',
   substitution: 'Substitution',
   quarter_end: 'QuarterEnd',
@@ -106,6 +115,61 @@ const FALLBACK_COMMENTARY_LINES: Record<'en-US' | 'pt-BR', readonly FallbackLine
   ],
 };
 
+function buildContextualFallbacks(context: FallbackContext, scene: FallbackScene, locale: 'en-US' | 'pt-BR'): string[] {
+  const { homeTeamName, awayTeamName, homeScore, awayScore } = context;
+  const margin = Math.abs(homeScore - awayScore);
+  const leader = homeScore >= awayScore ? homeTeamName : awayTeamName;
+  const trailer = homeScore >= awayScore ? awayTeamName : homeTeamName;
+
+  if (locale === 'pt-BR') {
+    if (margin === 0) {
+      return [
+        `Tudo igual entre ${homeTeamName} e ${awayTeamName}, com a torcida em pé!`,
+        `${homeTeamName} e ${awayTeamName} seguem empatados ponto a ponto!`,
+      ];
+    }
+    if (scene === 'Endgame') {
+      return [
+        `Reta final eletrizante com o ${leader} na frente por ${margin} pontos!`,
+        `O ${trailer} precisa reagir agora para tirar a vantagem do ${leader}!`,
+      ];
+    }
+    if (scene === 'CloseGame') {
+      return [
+        `Jogo apertado: ${leader} lidera por apenas ${margin} pontos sobre o ${trailer}!`,
+        `O ${trailer} encosta no placar e aumenta a pressão sobre o ${leader}!`,
+      ];
+    }
+    return [
+      `${leader} controla o ritmo da partida diante do ${trailer}.`,
+      `O ${trailer} busca respostas em quadra para frear o ${leader}.`,
+    ];
+  }
+
+  if (margin === 0) {
+    return [
+      `${homeTeamName} and ${awayTeamName} are deadlocked as the pace ramps up!`,
+      `All tied up between ${homeTeamName} and ${awayTeamName}, every trip counts!`,
+    ];
+  }
+  if (scene === 'Endgame') {
+    return [
+      `Crunch time with ${leader} holding a ${margin}-point edge over ${trailer}!`,
+      `${trailer} needs a quick answer to catch ${leader} down the stretch!`,
+    ];
+  }
+  if (scene === 'CloseGame') {
+    return [
+      `Razor-thin margin as ${leader} clings to a ${margin}-point lead over ${trailer}!`,
+      `${trailer} is right on ${leader}'s heels in this tight battle!`,
+    ];
+  }
+  return [
+    `${leader} sets the tempo while ${trailer} looks to swing momentum.`,
+    `${trailer} tries to tighten up defensively against ${leader}.`,
+  ];
+}
+
 export function pickFallback(
   frame: number,
   totalFrames: number,
@@ -113,6 +177,7 @@ export function pickFallback(
   locale: 'en-US' | 'pt-BR',
   random: () => number = Math.random,
   usedLines: ReadonlySet<string> = new Set(),
+  context?: FallbackContext,
 ): string | null {
   const endgame = frame >= 0.9 * totalFrames;
   const close = Math.abs(pointDiff) <= 5;
@@ -121,10 +186,15 @@ export function pickFallback(
   if (blowout && !endgame) return null;
 
   const scene: FallbackScene = endgame ? 'Endgame' : close ? 'CloseGame' : 'Generic';
+  if (context) {
+    const contextual = buildContextualFallbacks(context, scene, locale).filter((text) => !usedLines.has(text));
+    if (contextual.length > 0 && random() < 0.65) {
+      return contextual[Math.floor(random() * contextual.length)];
+    }
+  }
+
   const candidates = FALLBACK_COMMENTARY_LINES[locale].filter(
-    (line) =>
-      (line.scene === scene || (scene !== 'Generic' && line.scene === 'Generic')) &&
-      !usedLines.has(line.text),
+    (line) => (line.scene === scene || (scene !== 'Generic' && line.scene === 'Generic')) && !usedLines.has(line.text),
   );
   if (candidates.length === 0) return null;
   return candidates[Math.floor(random() * candidates.length)].text;
@@ -237,20 +307,46 @@ export function buildCommentarySnapshot({
   teams: { home: SimulationTeam; away: SimulationTeam };
 }): CommentarySnapshot {
   const playerNameById = new Map(players.map((player) => [player.playerId, player.name]));
+  const playerTeamById = new Map(players.map((player) => [player.playerId, player.teamId]));
   const teamNameById = new Map([
     [teams.home.teamId, teams.home.abbreviation],
     [teams.away.teamId, teams.away.abbreviation],
   ]);
   const currentEvents = events.filter((event) => event.iteration <= frame.iteration);
   const recentEvents = currentEvents.slice(-RECENT_EVENT_WINDOW_SIZE).map((event) => {
-    const mappedType = eventTypeLabels[event.type] ?? event.type;
+    const isStealTurnover = event.type === 'turnover' && Boolean(event.targetPlayerId);
+    const isIntercept = event.type === 'pass_intercepted' && Boolean(event.targetPlayerId);
+    const mappedType = isStealTurnover ? 'Steal' : (eventTypeLabels[event.type] ?? event.type);
     const points = getNumericData(event.data, 'pointsScored');
+
+    if (isStealTurnover || isIntercept) {
+      const defenderId = event.targetPlayerId ?? '';
+      const victimName = playerNameById.get(event.playerId ?? '');
+      const defenderTeamId = playerTeamById.get(defenderId) ?? event.teamId ?? '';
+      return {
+        f: event.iteration,
+        ty: mappedType,
+        p: playerNameById.get(defenderId) ?? '',
+        tm: teamNameById.get(defenderTeamId) ?? '',
+        ...(victimName ? { d: `from ${victimName}` } : {}),
+      };
+    }
+
+    let detail: string | undefined;
+    if (event.type === 'shot_made' && event.targetPlayerId) {
+      const assister = playerNameById.get(event.targetPlayerId);
+      if (assister) detail = `ast ${assister}`;
+    } else if (event.type === 'rebound' && typeof event.data.reboundType === 'string') {
+      detail = event.data.reboundType;
+    }
+
     return {
       f: event.iteration,
       ty: mappedType,
       p: playerNameById.get(event.playerId ?? '') ?? '',
       tm: teamNameById.get(event.teamId ?? '') ?? '',
       ...(points === undefined ? {} : { pts: points }),
+      ...(detail ? { d: detail } : {}),
     };
   });
 
@@ -270,6 +366,7 @@ export function buildCommentarySnapshot({
     ev: recentEvents,
     st: {
       sc: { h: frame.score.home, a: frame.score.away },
+      teams: { h: teams.home.name, a: teams.away.name },
       tf: mapStatsToNames(statsNow.teamFouls, Object.fromEntries(teamNameById)),
       pp: mapStatsToNames(statsNow.playerPoints, Object.fromEntries(playerNameById)),
       pf: mapStatsToNames(statsNow.playerFouls, Object.fromEntries(playerNameById)),
@@ -293,6 +390,7 @@ export function buildMatchCommentarySnapshots(simulation: SimulationResponse): C
   const eventFrames = sampleCommentaryFrames(significantFrames, totalFrames);
   const snapshots: CommentarySnapshot[] = [];
   let previousTopFact: CommentaryFact | null = null;
+  let previousSampledFrame: SimulationFrame | null = null;
   for (const iteration of eventFrames) {
     const frame = framesByIteration.get(iteration);
     if (!frame) continue;
@@ -300,7 +398,7 @@ export function buildMatchCommentarySnapshots(simulation: SimulationResponse): C
     const snapshot = buildCommentarySnapshot({
       events: simulation.events,
       frame,
-      previousFrame: framesByIteration.get(iteration - 1) ?? null,
+      previousFrame: previousSampledFrame ?? framesByIteration.get(iteration - 1) ?? null,
       previousTopFact,
       totalFrames,
       players: simulation.players,
@@ -308,6 +406,7 @@ export function buildMatchCommentarySnapshots(simulation: SimulationResponse): C
     });
     snapshots.push(snapshot);
     previousTopFact = snapshot.topFact;
+    previousSampledFrame = frame;
   }
   return snapshots;
 }
