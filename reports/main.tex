@@ -1,0 +1,682 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazilian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric}
+
+\definecolor{ink}{HTML}{252A30}
+\definecolor{linegray}{HTML}{66717A}
+\hypersetup{
+  hidelinks,
+  pdftitle={Documentação: Robô Cestinha Simulator},
+  pdfsubject={Relatório do projeto MC857}
+}
+
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{2pt}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.12}
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+\setlist{nosep,leftmargin=1.4em,topsep=3pt}
+
+\titleformat{\section}{\large\bfseries\color{ink}}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{11pt}{4pt}
+\titleformat{\subsection}{\normalsize\bfseries\color{ink}}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{7pt}{3pt}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\tikzset{
+  reportbox/.style={draw=ink,fill=gray!10,rounded corners=1pt,align=center,
+    font=\scriptsize,inner sep=4pt,minimum height=8mm},
+  reportarrow/.style={-{Stealth[length=1.7mm]},thin,color=ink},
+  reportdash/.style={-{Stealth[length=1.7mm]},thin,dashed,color=ink}
+}
+
+\title{\textbf{Documentação: Robô Cestinha Simulator}}
+\author{%
+  \begin{tabular}{c@{\hspace{1.2em}}c}
+    \small Eliel Oliveira Da Silva (RA 221437) & \small Luiz Fernando Batista Morato (RA 223406)\\[2pt]
+    \small Gabriel Tadeu Gonzaga Diniz (RA 247119) & \small Luigi Mello Rigato (RA 247248)\\[2pt]
+    \multicolumn{2}{c}{\small Matheus Rufino da Silva (RA 221756)}
+  \end{tabular}\\[3pt]
+  \small MC857
+}
+\date{2026}
+
+\begin{document}
+\maketitle
+
+\section{Introdução}
+
+Nós desenvolvemos o Robô Cestinha Simulator para organizar torneios de basquete entre participantes. Cada pessoa entra em uma sessão, escolhe uma equipe e acompanha as partidas até a final. A tela \emph{Team Locker} é onde fazemos essa escolha. Também usamos o nome \emph{Legends} para a opção de política que muda as decisões ofensivas da equipe.
+
+Nós simulamos cada partida no servidor. Depois, guardamos o resultado e os dados de cada \emph{frame} para que a interface possa reproduzir as jogadas e calcular estatísticas.
+
+Nosso catálogo processado contém dados da temporada 2025--26: estatísticas consultadas na NBA e posições complementadas com Basketball-Reference. A pipeline usa a biblioteca \code{nba\_api} para buscar as estatísticas da NBA. \cite{nbaapi} As posições clássicas dos jogadores vêm do Basketball-Reference. \cite{basketballreference}
+
+\section{Visão geral e arquitetura}
+
+Nós usamos um frontend em React e uma API em FastAPI. A API chama o motor e guarda os dados no PostgreSQL. As fontes externas entram pelo catálogo preparado, fora do fluxo de uma partida.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=8mm,
+  general/.style={reportbox,text width=2.45cm,minimum height=12mm},
+  flow/.style={reportarrow,thick}
+]
+  \node[general] (front) at (0,1.1) {\textbf{Frontend}\\React};
+  \node[general] (api) at (3.2,1.1) {\textbf{API}\\FastAPI};
+  \node[general] (engine) at (6.4,1.1) {\textbf{Motor}\\simulação};
+  \node[general] (db) at (9.6,1.1) {\textbf{Banco}\\PostgreSQL};
+  \node[general] (sources) at (6.4,-1.0) {\textbf{Fontes de dados}\\NBA e Basketball-Reference};
+  \draw[flow] (front) -- node[above,font=\tiny]{HTTP} (api);
+  \draw[flow] (api) -- (engine);
+  \draw[flow] (api.south east) to[out=-25,in=205] (db.south west);
+  \draw[reportdash] (sources.east) to[out=0,in=-90] node[right,font=\tiny]{catálogo} (db.south);
+\end{tikzpicture}
+\caption{Visão geral. O banco recebe os resultados da API e o catálogo preparado.}
+\label{fig:overview}
+\end{figure}
+
+O fluxo contínuo mostra o caminho de uma partida. A seta tracejada separa a entrada do catálogo desse caminho.
+
+\subsection{Backend}
+
+No backend, nós dividimos o trabalho entre rotas, \emph{Service Layer}, \emph{Repository} e \emph{Adapter}. As rotas chamam a \emph{Service Layer}, e cada \emph{Repository} lê e grava os dados da sua parte do sistema. O \emph{Adapter} transforma IDs e coordenadas antes de chamar o motor. As setas mostram essas dependências. O motor não importa nem conhece a API, o banco ou as sessões.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={reportbox,text width=2.45cm,minimum height=10mm},
+  arr/.style={reportarrow,thick}
+]
+  \node[box] (routes) at (0,1.0) {\textbf{Rotas e schemas}\\FastAPI};
+  \node[box] (service) at (3.1,1.0) {\textbf{Service Layer}\\regras e fluxos};
+  \node[box] (repo) at (6.2,1.0) {\textbf{Repository}\\consultas e gravações};
+  \node[box] (db) at (9.3,1.0) {\textbf{PostgreSQL}};
+  \node[box] (adapter) at (3.1,-1.0) {\textbf{Adapter}\\IDs e coordenadas};
+  \node[box] (engine) at (6.2,-1.0) {\textbf{Motor}\\estados e eventos};
+  \draw[arr] (routes) -- (service);
+  \draw[arr] (service) -- (repo);
+  \draw[arr] (repo) -- (db);
+  \draw[arr] (service.south) -- (adapter.north);
+  \draw[arr] (adapter) -- (engine);
+\end{tikzpicture}
+\caption{Backend. O motor fica fora das dependências da API e do banco.}
+\label{fig:backend-architecture}
+\end{figure}
+
+Na prática, os pedidos chegam ao banco pela cadeia de rotas, \emph{Service Layer} e \emph{Repository}. Para simular, a \emph{Service Layer} chama o \emph{Adapter}, que conversa com o motor.
+
+\subsection{Frontend}
+
+No frontend, nós juntamos páginas, componentes visuais e estado local. O TanStack Query busca e atualiza os dados remotos. Os stores em Zustand guardam informações de sessão e escolhas da chave no navegador. As respostas atuais vêm da API. Não encontramos respostas simuladas no código ativo do frontend.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={reportbox,text width=2.5cm,minimum height=10mm},
+  arr/.style={reportarrow,thin},
+  back/.style={reportdash,thin}
+]
+  \node[box] (pages) at (0,1.0) {\textbf{Páginas}\\Home, Locker, chave};
+  \node[box] (query) at (3.0,1.0) {\textbf{TanStack Query}\\busca e atualização};
+  \node[box] (services) at (6.0,1.0) {\textbf{Serviços API}\\\code{fetch}};
+  \node[box] (api) at (9.0,1.0) {\textbf{API FastAPI}};
+  \node[box] (components) at (0,-1.0) {\textbf{Componentes}\\quadra e controles};
+  \node[box] (stores) at (3.0,-1.0) {\textbf{Stores}\\Zustand};
+  \node[box] (replay) at (6.0,-1.0) {\textbf{Reprodução}\\frames e navegação};
+  \node[box] (commentary) at (9.0,-1.0) {\textbf{Comentários}\\frase de reserva};
+  \node[box] (voice) at (12.0,-1.0) {\textbf{Voz e som}\\TTS e efeitos};
+  \draw[arr] (pages) -- (query);
+  \draw[arr] (query) -- (services);
+  \draw[arr] (services) -- (api);
+  \draw[arr] (pages) -- (components);
+  \draw[arr] (pages) -- (stores);
+  \draw[back] (api.south) -- (replay.north east);
+  \draw[arr] (replay) -- (commentary);
+  \draw[arr] (commentary) -- (voice);
+  \draw[back] (commentary.north) -- (api.south);
+\end{tikzpicture}
+\caption{Frontend. Os frames alimentam a reprodução; comentários podem usar frases de reserva.}
+\label{fig:frontend-architecture}
+\end{figure}
+
+O caminho de cima busca dados remotos. Na parte de baixo, os stores mantêm estado de navegação, e a reprodução encaminha os frames para comentários, voz e efeitos.
+
+\section{Fluxo do usuário}
+
+Nós criamos uma sessão para o proprietário e montamos a chave inicial nesse mesmo fluxo. O proprietário compartilha o código da sessão. Cada participante entra com esse código e escolhe uma das equipes da chave. A escolha fica ligada à pessoa e à sessão. Uma restrição no banco impede que duas pessoas reservem a mesma equipe.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  action/.style={reportbox,text width=2.8cm,minimum height=10mm},
+  endpoint/.style={draw=ink,fill=white,rounded corners=1pt,align=center,
+    text width=4.2cm,minimum height=12mm,font=\scriptsize,inner sep=4pt},
+  result/.style={reportbox,text width=3.0cm,minimum height=10mm},
+  flow/.style={reportarrow,thick}
+]
+  \node[action] (u1) at (0,2) {Dono cria a sessão};
+  \node[endpoint] (r1) at (5.0,2) {\code{POST /sessions}};
+  \node[result] (o1) at (10.0,2) {Sessão e chave inicial};
+  \node[action] (u2) at (0,0) {Participante entra};
+  \node[endpoint] (r2) at (5.0,0) {\shortstack{\code{POST /sessions/}\\\code{\{session\_hash\}/join}}};
+  \node[result] (o2) at (10.0,0) {Participante ligado à sessão};
+  \node[action] (u3) at (0,-2) {Participante escolhe equipe};
+  \node[endpoint] (r3) at (5.0,-2) {\shortstack{\code{POST /team/}\\\code{\{session\_hash\}/}\\\code{team-locker/claim}}};
+  \node[result] (o3) at (10.0,-2) {Equipe reservada};
+  \draw[flow] (u1) -- (r1); \draw[flow] (r1) -- (o1);
+  \draw[flow] (u2) -- (r2); \draw[flow] (r2) -- (o2);
+  \draw[flow] (u3) -- (r3); \draw[flow] (r3) -- (o3);
+\end{tikzpicture}
+\caption{Criação da sessão, entrada e reserva de equipe pelas rotas atuais.}
+\label{fig:session-sequence}
+\end{figure}
+
+As três linhas separam as ações do usuário e a rota que salva cada etapa. A criação já devolve a sessão com sua chave inicial.
+
+Nós limitamos cada chave a oito equipes, então até oito participantes podem escolher uma. No navegador, guardamos a identidade de cada pessoa e enviamos seu ID nas consultas que precisam confirmar a participação.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  team/.style={draw=ink,fill=white,align=center,text width=1.35cm,
+    minimum height=6mm,font=\scriptsize,inner sep=2pt},
+  match/.style={reportbox,text width=1.45cm,minimum height=8mm},
+  line/.style={thin,color=linegray},
+  advance/.style={-{Stealth[length=1.6mm]},thick,color=ink}
+]
+  \node[font=\scriptsize] at (0,5.8) {Equipes};
+  \node[font=\scriptsize] at (3.1,5.8) {Quartas};
+  \node[font=\scriptsize] at (6.8,5.8) {Semifinais};
+  \node[font=\scriptsize] at (10.4,5.8) {Final};
+  \foreach \n/\y in {1/5.2,2/4.8,3/4.0,4/3.6,5/2.1,6/1.7,7/0.9,8/0.5}
+    \node[team] (t\n) at (0,\y) {Equipe \n};
+  \node[match] (q1) at (3.1,5.0) {J1};
+  \node[match] (q2) at (3.1,3.8) {J2};
+  \node[match] (q3) at (3.1,1.9) {J3};
+  \node[match] (q4) at (3.1,0.7) {J4};
+  \node[match] (s1) at (6.8,4.4) {J5};
+  \node[match] (s2) at (6.8,1.3) {J6};
+  \node[match] (final) at (10.4,2.85) {J7};
+  \foreach \a/\b in {t1/q1,t2/q1,t3/q2,t4/q2,t5/q3,t6/q3,t7/q4,t8/q4}
+    \draw[line] (\a.east) -- (\b.west);
+  \draw[advance] (q1.east) to[out=0,in=180] node[above,font=\tiny]{\code{next\_match\_id}} (s1.west);
+  \draw[advance] (q2.east) to[out=0,in=180] (s1.west);
+  \draw[advance] (q3.east) to[out=0,in=180] (s2.west);
+  \draw[advance] (q4.east) to[out=0,in=180] (s2.west);
+  \draw[advance] (s1.east) to[out=0,in=180] node[above,font=\tiny]{\code{next\_match\_id}} (final.west);
+  \draw[advance] (s2.east) to[out=0,in=180] (final.west);
+\end{tikzpicture}
+\caption{Chave de oito equipes. As setas entre partidas representam o encadeamento por \code{next\_match\_id}.}
+\label{fig:tournament-bracket}
+\end{figure}
+
+As equipes ocupam os jogos iniciais. Depois, cada partida aponta para a próxima, até restar uma final.
+
+\section{Dados e banco}
+
+\subsection{Preparação do catálogo}
+
+Nós buscamos estatísticas de jogadores e equipes na NBA. A posição clássica dos jogadores vem de uma página do Basketball-Reference salva para a pipeline. Depois, combinamos esses dados, derivamos atributos usados pelo motor e validamos os arquivos antes de gravá-los. A saída inclui \code{players.json}, \code{teams.json} e arquivos de apoio.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  stage/.style={reportbox,text width=2.7cm,minimum height=12mm},
+  flow/.style={reportarrow,thick}
+]
+  \node[stage] (source) at (0,0) {\textbf{Fontes}\\NBA Stats e Basketball-Reference};
+  \node[stage] (fetch) at (3.4,0) {\textbf{Fetch}\\arquivos brutos locais};
+  \node[stage] (derive) at (6.8,0) {\textbf{Derive}\\atributos e elencos};
+  \node[stage] (validate) at (10.2,0) {\textbf{Validação}\\schemas e referências};
+  \node[stage] (json) at (13.6,0) {\textbf{Catálogo}\\JSON e CSV};
+  \draw[flow] (source) -- (fetch);
+  \draw[flow] (fetch) -- (derive);
+  \draw[flow] (derive) -- (validate);
+  \draw[flow] (validate) -- (json);
+\end{tikzpicture}
+\caption{Preparação offline do catálogo depois da coleta das fontes.}
+\label{fig:data-pipeline}
+\end{figure}
+
+A validação vem antes de gravarmos os arquivos processados. Assim, uma saída que não respeita os schemas não substitui o catálogo válido anterior.
+
+Nosso catálogo completo tem 30 equipes e 582 jogadores. Na carga inicial, o seed carrega oito equipes pré-selecionadas no código e os jogadores de seus elencos. O \emph{Team Locker} e a chave usam essas equipes.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  stage/.style={draw=ink,fill=gray!10,align=center,minimum height=12mm,
+    text width=3.4cm,font=\small,inner sep=5pt},
+  flow/.style={reportarrow,thick}
+]
+  \node[stage] (catalog) at (0,0) {Catálogo processado\\30 equipes\\582 jogadores};
+  \node[stage] (seed) at (5.0,0) {Seed do banco\\carrega 8 equipes pré-selecionadas};
+  \node[stage] (locker) at (10.0,0) {Aplicação\\8 equipes e seus elencos};
+  \draw[flow] (catalog) -- (seed);
+  \draw[flow] (seed) -- (locker);
+\end{tikzpicture}
+\caption{O seed usa oito equipes do catálogo para a aplicação.}
+\label{fig:catalog-funnel}
+\end{figure}
+
+O funil distingue o catálogo inteiro do conjunto que usamos no simulador. O banco recebe as oito equipes pré-selecionadas e os jogadores de seus elencos, não os 582 jogadores de uma só vez.
+
+\subsection{Esquema do banco}
+
+Nós guardamos no banco o catálogo e os dados das sessões. Uma partida pode ter uma simulação salva, com os eventos e blocos de frames usados na reprodução.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  entity/.style={draw=linegray,align=left,text width=4.0cm,font=\scriptsize,
+    inner sep=4pt,fill=gray!5,minimum height=11mm},
+  rel/.style={-{Stealth[length=1.5mm]},thin,color=linegray},
+  cardinal/.style={font=\tiny,fill=white,inner sep=1pt}
+]
+  \node[entity] (sessions) at (-5.5,5.4) {\textbf{sessions}\\\code{id} PK, \code{hash} UNIQUE, \code{name}\\\code{owner\_id} FK $\rightarrow$ users};
+  \node[entity] (users) at (0,5.4) {\textbf{users}\\\code{id} PK, \code{session\_id} FK\\\code{team\_id} FK, \code{name}, \code{join\_sequence}};
+  \node[entity] (teams) at (5.5,5.4) {\textbf{teams}\\\code{id} PK, \code{catalog\_id} UNIQUE\\\code{name}, \code{abbreviation}, \code{season}\\\code{team\_stats}};
+  \node[entity] (matches) at (-5.5,2.0) {\textbf{matches}\\\code{id} PK, \code{session\_id} FK\\\code{home\_team\_id} FK $\rightarrow$ teams\\\code{away\_team\_id} FK $\rightarrow$ teams\\\code{winner\_team\_id} FK $\rightarrow$ teams\\\code{next\_match\_id} FK\\$\rightarrow$ matches\\\code{next\_match\_slot}, round\\status, placar};
+  \node[entity] (simulations) at (0,2.0) {\textbf{match\_simulations}\\\code{id} PK\\\code{match\_id} FK UNIQUE\\\code{status}, \code{iterations\_completed}\\\code{random\_seed}, \code{policy\_version}};
+  \node[entity] (players) at (5.5,2.0) {\textbf{players}\\\code{id} PK, \code{team\_id} FK\\\code{catalog\_id}, \code{name}, \code{position}\\\code{attributes}};
+  \node[entity] (events) at (-2.75,-1.4) {\textbf{match\_events}\\\code{id} PK, \code{simulation\_id} FK\\\code{sequence}, \code{iteration}, \code{type}\\\code{team\_id}, \code{player\_id}\\\code{target\_player\_id}, \code{payload} JSON};
+  \node[entity] (chunks) at (2.75,-1.4) {\textbf{match\_frame\_chunks}\\\code{id} PK, \code{simulation\_id} FK\\\code{chunk\_index}\\\code{first\_iteration}, \code{frames} JSON};
+
+  % As setas partem da tabela que contém a FK.
+  \draw[rel] (users.west) -- (sessions.east);
+  \node[cardinal] at (-2.75,3.9){1:N};
+  \draw[rel] (users.east) -- (teams.west);
+  \node[cardinal] at (2.75,3.9){N:1};
+  \draw[rel] (matches.north) -- node[cardinal,left]{session\_id: N:1} (sessions.south);
+  \draw[rel] (players.north) -- node[cardinal,right]{team\_id: N:1} (teams.south);
+  \draw[rel] (matches.north east) to[out=20,in=230]
+    node[cardinal,above,pos=0.5]{N:1} (teams.south west);
+  \draw[rel] (matches.north west) ..
+    controls +(-0.5,-0.35) and +(-0.5,0.35) .. (matches.south west);
+  \draw[rel] (simulations.west) -- (matches.east);
+  \node[cardinal] at (-2.75,0.45){1:0..1};
+  \draw[rel] (events.north east) -- (simulations.south west);
+  \node[cardinal] at (-1.45,0.1){1:N};
+  \draw[rel] (chunks.north west) -- (simulations.south east);
+  \node[cardinal] at (1.45,0.1){1:N};
+\end{tikzpicture}
+\caption{Tabelas principais, referências entre FKs e cardinalidades. PK é chave primária; FK é chave estrangeira.}
+\label{fig:database}
+\end{figure}
+
+Uma sessão tem vários participantes e partidas. Cada equipe tem vários jogadores. Uma partida pode ter zero ou uma simulação, pois \code{match\_id} é único em \code{match\_simulations}. Cada simulação pode ter vários eventos e blocos de frames. O campo \code{next\_match\_id} aponta para a partida seguinte. Na chave deste projeto, duas partidas de uma rodada podem apontar para a mesma partida da rodada seguinte.
+
+Os IDs de equipe e jogador guardados dentro de um evento não são FKs declaradas no banco. Já as relações entre partidas usam \code{next\_match\_id} e \code{next\_match\_slot}.
+
+\section{Motor e políticas}
+
+No motor, nós resolvemos a partida em transições. A política escolhe uma ação ofensiva. Em cada transição, atualizamos a partida e registramos um evento e um frame com as posições dos dez jogadores, a bola, a posse e o placar.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.49\textwidth}
+\vspace{0pt}
+\centering
+\begin{tikzpicture}[x=0.78cm,y=0.78cm]
+  \draw[thick] (0,0) rectangle (9.4,5);
+  \draw (4.7,0) -- (4.7,5);
+  \draw (4.7,2.5) circle (0.9);
+  \begin{scope}
+    \clip (0,0) rectangle (9.4,5);
+    \draw[dashed,thick] (0.525,2.5) circle (2.375);
+    \draw[dashed,thick] (8.875,2.5) circle (2.375);
+    \draw[dotted,thick] (0.525,2.5) circle (1.4);
+    \draw[dotted,thick] (8.875,2.5) circle (1.4);
+  \end{scope}
+  \draw[linegray] (0.35,2.5) -- (0.7,2.5);
+  \draw[linegray] (8.7,2.5) -- (9.05,2.5);
+  \node[font=\scriptsize,fill=white,inner sep=1pt] at (1.0,3.65) {Zona próxima};
+  \node[font=\scriptsize,fill=white,inner sep=1pt] at (2.35,4.25) {Meia distância};
+  \node[font=\scriptsize,fill=white,inner sep=1pt] at (3.2,0.5) {Três pontos};
+  \node[font=\scriptsize,align=center,text width=6.5cm] at (4.7,-0.5)
+    {Zonas medidas pela distância até a cesta atacada. Mais longe, não há arremesso normal.};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\vspace{0pt}
+\small
+\textbf{13 ações do PPO}
+\begin{itemize}
+  \item 1 arremesso.
+  \item 4 passes para colegas em quadra.
+  \item 8 movimentos: N, NE, E, SE, S, SW, W e NW.
+\end{itemize}
+\begin{center}
+\begin{tikzpicture}[>=Stealth,scale=1.15]
+  \foreach \x/\y/\a in {0/2/NW,1/2/N,2/2/NE,0/1/W,2/1/E,0/0/SW,1/0/S,2/0/SE} {
+    \node[draw,circle,minimum size=7mm,font=\scriptsize] at (\x,\y) {\a};
+  }
+  \node[draw,rounded corners,align=center,font=\scriptsize,text width=2.8cm] at (4.7,1.5) {4 passes\\P1, P2, P3, P4};
+  \node[draw,rounded corners,align=center,font=\scriptsize,text width=2.8cm] at (4.7,0.4) {1 arremesso};
+\end{tikzpicture}
+\end{center}
+\end{minipage}
+\caption{Zonas de decisão do motor e grupos das 13 ações disponíveis ao PPO.}
+\label{fig:court-actions}
+\end{figure}
+
+À esquerda, mostramos as zonas que mudam a escolha de arremesso. À direita, mostramos como o PPO transforma a decisão em grupos de ações possíveis.
+
+\subsection{Heurística e Legends}
+
+Na política padrão, nós usamos regras e sorteios que consideram o relógio da posse, a distância da cesta e os atributos do jogador. Legends por valor esperado compara as opções ofensivas e leva em conta o risco de perder a bola.
+
+\subsection{PPO}
+
+Nós treinamos o PPO fora das partidas da aplicação. Ele recebe um estado com 66 valores e escolhe entre 13 ações. Uma máscara retira as ações ilegais naquela situação. O modelo usa \code{MaskablePPO}, uma versão do PPO que aceita essa máscara. \cite{schulman2017ppo,maskableppo}
+
+Cada classe de política implementa o método \code{decide} definido por \code{ActionPolicy}. A \code{StateMachine} chama a política ativa. Nesse ponto, o código usa o padrão Strategy. A política aprendida controla só decisões ofensivas. As outras ações continuam com as regras do motor. Se o servidor não carregar o modelo treinado, Legends usa a política por valor esperado.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={reportbox,text width=2.6cm,minimum height=10mm},
+  rule/.style={draw=ink,fill=gray!15,align=center,text width=2.8cm,
+    minimum height=12mm,font=\scriptsize,inner sep=4pt},
+  ml/.style={draw=ink,dashed,fill=white,align=center,text width=2.8cm,
+    minimum height=12mm,font=\scriptsize,inner sep=4pt},
+  arr/.style={reportarrow,thick}
+]
+  \node[box] (state) at (0,1) {Estado da partida};
+  \node[box] (choose) at (3.2,1) {\code{ActionPolicy}\\Strategy};
+  \node[rule] (heur) at (6.4,2.2) {\textbf{REGRA}\\Heurística};
+  \node[rule] (ev) at (6.4,0.5) {\textbf{REGRA}\\Legends por valor esperado};
+  \node[ml] (ppo) at (6.4,-1.2) {\textbf{APRENDIZADO DE MÁQUINA}\\Legends PPO};
+  \node[box] (mask) at (9.7,-1.2) {Máscara de ações\\legais};
+  \node[box] (action) at (9.7,1) {Ação escolhida};
+  \node[box] (update) at (13.0,1) {Motor atualiza\\estado e resultado};
+  \draw[arr] (state) -- (choose);
+  \draw[arr] (choose.east) -- (heur.west);
+  \draw[arr] (choose.east) -- (ev.west);
+  \draw[arr] (choose.east) -- (ppo.west);
+  \draw[arr] (heur.east) -- (action.west);
+  \draw[arr] (ev.east) -- (action.west);
+  \draw[arr] (ppo) -- (mask);
+  \draw[arr] (mask.north) -- (action.south);
+  \draw[arr] (action) -- (update);
+\end{tikzpicture}
+\caption{As políticas escolhem a ação; o motor resolve seus efeitos. Linhas contínuas marcam regras e tracejadas, aprendizado de máquina.}
+\label{fig:policy-flow}
+\end{figure}
+
+As políticas mudam a escolha da ação, mas não o modo como o motor resolve seus efeitos. Só a saída do PPO passa pela máscara de ações legais.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.55\textwidth}
+\vspace{0pt}
+\centering
+\begin{tikzpicture}[x=1.15cm,y=0.85cm]
+  \draw[thick] (0,0) rectangle (7.2,5.2);
+  \draw (3.6,0) -- (3.6,5.2);
+  \draw (3.6,2.6) circle (0.65);
+  \draw[linegray] (0.2,2.6) -- (0.5,2.6);
+  \draw[linegray] (6.7,2.6) -- (7.0,2.6);
+  \foreach \x/\y/\n in {1/1/H1,1/2.4/H2,2/4/H3,2.4/1/H4,3.0/4.3/H5} {
+    \node[draw=ink,circle,fill=gray!15,minimum size=6mm,font=\tiny] at (\x,\y) {\n};
+  }
+  \foreach \x/\y/\n in {4.5/1/A1,4.5/2.4/A2,5.4/4/A3,5.9/1/A4,6.2/3.8/A5} {
+    \node[draw=ink,circle,fill=white,minimum size=6mm,font=\tiny] at (\x,\y) {\n};
+  }
+  \fill[ink] (3.3,1.7) circle (2.5pt);
+  \node[font=\tiny,anchor=west] at (0,-0.5) {Cinco jogadores de cada equipe e a bola};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.40\textwidth}
+\vspace{0pt}
+\small
+\textbf{Campos de um evento}\par
+  \begin{tabularx}{\linewidth}{@{}L{2.8cm}Y@{}}
+\toprule
+\textbf{Campo} & \textbf{Conteúdo}\\
+\midrule
+\code{sequence} & ordem no log\\
+\code{iteration} & frame associado\\
+\code{type} & tipo do evento\\
+\code{teamId} & equipe envolvida\\
+\code{playerId} & jogador\\
+\code{targetPlayerId} & alvo, se houver\\
+\code{data} & detalhes em JSON\\
+\bottomrule
+\end{tabularx}
+\end{minipage}
+\caption{Exemplo esquemático de um frame e os campos principais de um evento.}
+\label{fig:frame-event}
+\end{figure}
+
+O frame registra um estado completo da quadra. O evento registra uma ocorrência ordenada, e o campo \code{iteration} liga essa ocorrência ao frame correspondente.
+
+\section{Reprodução, comentários, voz e estatísticas}
+
+\subsection{Reprodução}
+
+Na tela de reprodução, nós consultamos primeiro se já existe uma simulação salva. Se não houver, pedimos uma nova à API. Nosso serviço chama o motor pelo \emph{Adapter}, guarda o resultado e devolve todos os frames. Na interface, podemos pausar a reprodução e escolher outro frame. Também podemos mudar a velocidade. A tela mostra a quadra 2D com a movimentação dos jogadores e da bola.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  block/.style={reportbox,text width=3.1cm,minimum height=10mm},
+  decision/.style={diamond,draw=ink,fill=gray!10,align=center,aspect=2,
+    text width=2.2cm,font=\scriptsize,inner sep=2pt},
+  arr/.style={reportarrow,thick}
+]
+  \node[block] (get) at (0,1.2) {Consulta\\\shortstack{\code{GET /matches/}\\\code{\{match\_id\}/simulation}}};
+  \node[decision] (exists) at (4.1,1.2) {Resultado\\salvo?};
+  \node[block] (saved) at (8.2,2.3) {Sim: devolve os\\frames guardados};
+  \node[block] (post) at (8.2,0.0) {Não: pede execução\\\shortstack{\code{POST /matches/}\\\code{\{match\_id\}/simulation}}};
+  \node[block] (run) at (12.2,0.0) {Adapter chama motor\\e guarda resultado};
+  \node[block] (play) at (12.2,2.3) {Frontend reproduz\\os frames};
+  \draw[arr] (get) -- (exists);
+  \draw[arr] (exists.east) -- node[above,font=\scriptsize]{sim} (saved.west);
+  \draw[arr] (exists.south east) -- node[below,font=\scriptsize]{não} (post.west);
+  \draw[arr] (post) -- (run);
+  \draw[arr] (saved) -- (play);
+  \draw[arr] (run.north) -- (play.south);
+\end{tikzpicture}
+\caption{A reprodução usa o resultado salvo quando existe. A rota POST só roda uma partida sem resultado.}
+\label{fig:replay-flow}
+\end{figure}
+
+O ramo “sim” evita executar a partida outra vez. No ramo “não”, nós guardamos o resultado e depois usamos o mesmo fluxo de reprodução.
+
+\subsection{Comentários}
+
+Nós resumimos eventos e placar em informações para cada trecho da partida. A API pede comentários em português ou inglês ao Pollinations Text API e pode guardar o texto junto à simulação. \cite{pollinations} Se a geração falhar ou não retornar uma frase, usamos uma frase de reserva.
+
+\subsection{Voz e sons}
+
+Nós convertemos o texto em fala pela biblioteca \code{edge-tts}. O serviço escolhe uma voz conforme o idioma e devolve áudio para o navegador. \cite{edgetts} Nossa interface também gera efeitos de jogada e som ambiente. A narração e os sons acompanham a reprodução, sem alterar o resultado.
+
+\subsection{Estatísticas}
+
+Nós calculamos as estatísticas a partir dos eventos e frames que já foram salvos. A tela mostra placar, desempenho das equipes e dos jogadores. Também desenha o mapa de arremessos e a rede de passes. Essas visualizações usam os dados da partida reproduzida.
+
+\section{Avaliação das políticas}
+
+Reexecutamos 30 simulações entre Lakers e Celtics com cada política, usando o modelo PPO salvo no repositório e as sementes registradas para a avaliação. O saldo é a pontuação dos Lakers menos a dos Celtics. A tabela e o boxplot mostram os valores observados nesta execução.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{0.82\textwidth}{@{}L{4.1cm}YY@{}}
+\toprule
+\textbf{Política} & \textbf{Saldo médio} & \textbf{Vitórias dos Lakers}\\
+\midrule
+Heurística & 1,00 & 16 de 30 (53,3\%)\\
+Legends por valor esperado & $-17{,}03$ & 2 de 30 (6,7\%)\\
+Legends PPO & $-17{,}40$ & 1 de 30 (3,3\%)\\
+\bottomrule
+\end{tabularx}
+\caption{Resultados da reexecução com o código e o modelo disponíveis no repositório.}
+\label{tab:policy-results}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[->,thick] (4.7,0) -- (13.85,0) node[right,font=\scriptsize]{saldo de pontos};
+  \foreach \v/\x in {-40/4.7,-30/6.2,-20/7.7,-10/9.2,0/10.7,10/12.2,20/13.7} {
+    \draw (\x,0.05) -- (\x,-0.05) node[below,font=\scriptsize]{\v};
+  }
+  \draw[dashed] (10.7,0.15) -- (10.7,3.65);
+  \node[anchor=east,font=\scriptsize] at (4.2,3) {Heurística};
+  \node[anchor=east,font=\scriptsize] at (4.2,2) {Legends EV};
+  \node[anchor=east,font=\scriptsize] at (4.2,1) {Legends PPO};
+
+  \draw[thick] (8.45,3) -- (13.1,3);
+  \draw[thick] (8.45,2.85) -- (8.45,3.15);
+  \draw[thick] (13.1,2.85) -- (13.1,3.15);
+  \draw[thick,fill=gray!15] (9.65,2.72) rectangle (11.9,3.28);
+  \draw[very thick] (11.0,2.72) -- (11.0,3.28);
+  \fill[ink] (10.85,3) -- (10.95,3.1) -- (11.05,3) -- (10.95,2.9) -- cycle;
+
+  \draw[dashed,thick] (5.6,2) -- (11.6,2);
+  \draw[dashed,thick] (5.6,1.85) -- (5.6,2.15);
+  \draw[dashed,thick] (11.6,1.85) -- (11.6,2.15);
+  \draw[dashed,thick,fill=gray!15] (7.25,1.72) rectangle (8.9,2.28);
+  \draw[very thick] (7.925,1.72) -- (7.925,2.28);
+  \fill[ink] (8.145,2) -- (8.245,2.1) -- (8.345,2) -- (8.245,1.9) -- cycle;
+
+  \draw[dotted,very thick] (5.15,1) -- (11.9,1);
+  \draw[dotted,very thick] (5.15,0.85) -- (5.15,1.15);
+  \draw[dotted,very thick] (11.9,0.85) -- (11.9,1.15);
+  \draw[dotted,very thick,fill=gray!15] (7.1,0.72) rectangle (9.05,1.28);
+  \draw[very thick] (8.075,0.72) -- (8.075,1.28);
+  \fill[ink] (8.09,1) -- (8.19,1.1) -- (8.29,1) -- (8.19,0.9) -- cycle;
+
+  \node[anchor=west,font=\tiny,align=left] at (4.7,-0.8)
+    {Caixa: quartis. Bigodes: mínimo e máximo. Linha: mediana. Losango: média.};
+\end{tikzpicture}
+\caption{Distribuição do saldo em 30 simulações por política. A linha tracejada marca saldo zero.}
+\label{fig:policy-boxplot}
+\end{figure}
+
+Na heurística, a caixa atravessa o saldo zero e a mediana fica em 2 pontos. As caixas de Legends EV e PPO quase se sobrepõem, com medianas de $-18{,}5$ e $-17{,}5$. As médias também ficam próximas, e a contagem de vitórias difere por uma partida. Nesta execução, não vemos uma diferença clara entre as duas políticas Legends.
+
+\section{Testes e como executar o projeto}
+
+Para iniciar o projeto, usamos \code{uv}, Docker com Docker Compose, Node.js e npm. Na primeira execução, \code{make bootstrap} prepara o ambiente, inicia o PostgreSQL, aplica as migrations e carrega as equipes. Depois, \code{make dev} inicia a API e o frontend.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}L{3.2cm}Y@{}}
+\toprule
+\textbf{Camada} & \textbf{Tecnologias usadas}\\
+\midrule
+Interface & React, TypeScript, Vite, React Router e Framer Motion\\
+Estado e consultas & Zustand e TanStack Query\\
+API e domínio & Python, FastAPI e Pydantic\\
+Banco & PostgreSQL, SQLAlchemy assíncrono e Alembic\\
+Motor & Python; PPO opcional com Gymnasium e MaskablePPO\\
+Dados & \code{nba\_api}, pandas e arquivos JSON\\
+Comentários e voz & Pollinations Text API e \code{edge-tts}\\
+\bottomrule
+\end{tabularx}
+\caption{Tecnologias principais por camada.}
+\label{tab:technologies}
+\end{table}
+
+A tabela mostra como o projeto divide as ferramentas entre interface, servidor, banco e motor.
+
+\subsection{Rotas da API}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}L{1.6cm}L{7.65cm}Y@{}}
+\toprule
+\textbf{Método} & \textbf{Rota} & \textbf{Uso}\\
+\midrule
+GET & \code{/health} & Confere acesso ao banco.\\
+POST & \code{/sessions} & Cria sessão, proprietário e chave.\\
+GET & \code{/sessions/\allowbreak\{session\_hash\}} & Consulta uma sessão pelo código.\\
+POST & \code{/sessions/\allowbreak\{session\_hash\}/\allowbreak join} & Inclui participante.\\
+DELETE & \code{/sessions/\{session\_hash\}?user\_id=} & Exclui sessão pelo proprietário.\\
+DELETE & \code{/sessions/\allowbreak\{session\_hash\}/\allowbreak participants/\allowbreak\{user\_id\}} & Remove participante.\\
+GET & \code{/sessions/\{session\_hash\}/participants} & Lista participantes.\\
+GET & \code{/bracket/\{session\_hash\}?user\_id=} & Consulta a chave.\\
+POST & \code{/bracket/\{session\_hash\}} & Gera a chave.\\
+GET & \code{/team/\allowbreak\{session\_hash\}/\allowbreak team-locker?user\_id=} & Consulta equipes e reservas.\\
+POST & \code{/team/\allowbreak\{session\_hash\}/\allowbreak team-locker/\allowbreak claim} & Reserva uma equipe.\\
+POST & \code{/matches/\allowbreak\{match\_id\}/\allowbreak simulation} & Executa e grava uma partida.\\
+GET & \code{/matches/\allowbreak\{match\_id\}/\allowbreak simulation?session\_hash=} & Busca resultado salvo.\\
+POST & \code{/commentary/batch} & Gera ou carrega comentários.\\
+POST & \code{/commentary/tts} & Gera áudio a partir do texto.\\
+\bottomrule
+\end{tabularx}
+\caption{Rotas montadas pela API. Alguns pedidos recebem IDs ou o código da sessão como parâmetro de consulta ou no corpo.}
+\label{tab:api-routes}
+\end{table}
+
+As rotas acompanham o uso do produto: primeiro sessão e chave, depois seleção de equipe e simulação. Comentários e síntese de voz têm rotas próprias.
+
+Na primeira execução, estes comandos preparam o projeto. A instalação do frontend é separada porque \code{make bootstrap} não instala os pacotes npm:
+
+\begin{verbatim}
+make bootstrap
+npm --prefix frontend ci
+make dev
+\end{verbatim}
+
+Os testes do backend usam pytest. O frontend tem arquivos de teste em \code{frontend/tests}, mas não tem um script \code{test} no \code{package.json}. Eles importam arquivos TypeScript e precisam de um loader que o projeto ainda não configura. Para verificar a interface, usamos o build e o linter:
+
+\begin{verbatim}
+uv run --extra dev pytest backend/tests
+npm --prefix frontend run build
+npm --prefix frontend run lint
+\end{verbatim}
+
+Para executar a pipeline de dados, usamos estes comandos:
+
+\begin{verbatim}
+cd backend && uv run python -m app.data_ingestion
+uv run python -m app.data_ingestion --no-fetch
+\end{verbatim}
+
+O primeiro consulta as fontes externas se os arquivos brutos não estiverem no cache. O segundo deriva os arquivos processados a partir de um cache local já completo.
+
+\section{Limitações}
+
+Nós simplificamos algumas regras do basquete no motor. Os atributos dos jogadores influenciam as jogadas, mas o \emph{Adapter} ainda passa valores fixos para as estatísticas agregadas das equipes.
+
+Nós avaliamos as políticas em um confronto e com uma amostra pequena. Não comparamos a avaliação com partidas reais, então não sabemos como as políticas se comportariam com outras equipes.
+
+Nós dependemos de serviços externos para comentários e síntese de voz. A API entrega os frames quando a simulação termina, sem transmissão incremental. Guardamos a identidade dos participantes no navegador e não temos autenticação externa.
+
+\section{Decisões e dificuldades do projeto}
+
+No início, nós pensamos em treinar um modelo que escolhesse as jogadas dos jogadores. Para avançar no restante do projeto, começamos com um motor de regras e probabilidades. Isso permitiu construir a interface antes de a API estar pronta. Durante um período, o frontend usou respostas simuladas para testar os fluxos.
+
+O trabalho de integração exigiu alinhar os IDs do catálogo e do banco, converter as posições para coordenadas da quadra e definir os dados de evento e frame usados pela reprodução. Mais tarde, nós retomamos a ideia de aprendizado com o PPO opcional para decisões ofensivas.
+
+\clearpage
+\bibliographystyle{unsrt}
+\bibliography{references}
+\end{document}

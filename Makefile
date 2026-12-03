@@ -1,4 +1,4 @@
-.PHONY: bootstrap dev migrate reset-db format format-check
+.PHONY: bootstrap dev migrate reset-db format format-check report report-clean
 
 bootstrap:
 	cd backend && ./scripts/bootstrap.sh
@@ -29,3 +29,14 @@ format-check:
 stop:
 	cd backend && docker compose down
 	pkill -f "uvicorn app.api.main:app --reload" || true
+
+LATEXMK ?= latexmk
+REPORT_DIR := reports
+
+report:
+	cd $(REPORT_DIR) && $(LATEXMK) -pdf -interaction=nonstopmode -halt-on-error main.tex
+	cd $(REPORT_DIR) && $(LATEXMK) -c
+	rm -f $(REPORT_DIR)/main.bbl $(REPORT_DIR)/main.blg
+
+report-clean:
+	cd $(REPORT_DIR) && $(LATEXMK) -C
