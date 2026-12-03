@@ -9,7 +9,7 @@ import { TextInput } from '../../components/TextInput';
 import { useToast } from '../../components/Toast/useToast';
 import { normalizeSessionCode, sessionService } from '../../services/sessionService';
 import { useSessionStore } from '../../stores/sessionStore';
-import type { SessionDescriptor, SessionMembership } from '../../types/session';
+import type { SessionMembership } from '../../types/session';
 import { useTranslation } from '../../lib/i18n/i18n';
 import { SessionCard } from './components/SessionCard';
 import styles from './Home.module.css';
@@ -17,7 +17,7 @@ import styles from './Home.module.css';
 const MAX_USER_NAME_LENGTH = 24;
 const MAX_SESSION_NAME_LENGTH = 48;
 
-type PendingAction = 'create' | 'join' | null;
+type PendingAction = 'create' | null;
 
 function getErrorKey(error: unknown) {
   if (!(error instanceof Error)) return 'home.errors.action_failed';
@@ -46,10 +46,10 @@ export default function Home() {
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [sessionCode, setSessionCode] = useState('');
+  const [joinCodeModalOpen, setJoinCodeModalOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [nameModalOpen, setNameModalOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
-  const [joinTarget, setJoinTarget] = useState<SessionDescriptor | null>(null);
   const [sessionNameDraft, setSessionNameDraft] = useState('');
   const [resumeTarget, setResumeTarget] = useState<SessionMembership | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
@@ -64,22 +64,6 @@ export default function Home() {
     queryFn: () =>
       activeSession ? sessionService.getSessionParticipants(activeSession.sessionHash) : Promise.resolve([]),
     enabled: Boolean(activeSession),
-  });
-
-  const lookupSessionMutation = useMutation({
-    mutationFn: async (code: string) => {
-      const session = await useSessionStore.getState().findSession(code);
-      if (!session) throw new Error('session_not_found');
-      return session;
-    },
-    onSuccess: (session) => {
-      setJoinTarget(session);
-      setPendingAction('join');
-      setNameDraft('');
-      setNameError(null);
-      setNameModalOpen(true);
-    },
-    onError: (error) => setJoinError(getErrorKey(error)),
   });
 
   const createSessionMutation = useMutation({
@@ -97,25 +81,27 @@ export default function Home() {
   });
 
   const joinSessionMutation = useMutation({
-    mutationFn: async ({ session, userName }: { session: SessionDescriptor; userName: string }) => {
+    mutationFn: async ({ code, userName }: { code: string; userName: string }) => {
+      const session = await useSessionStore.getState().findSession(code);
+      if (!session) throw new Error('session_not_found');
       const previousSessionHash = useSessionStore.getState().activeSessionHash;
       const membership = await useSessionStore.getState().joinSession(session, userName);
       return { membership, previousSessionHash };
     },
     onSuccess: ({ membership, previousSessionHash }) => {
-      closeNameModal();
+      setJoinCodeModalOpen(false);
       notifySessionChanged(previousSessionHash, membership);
       navigate('/team-locker');
     },
-    onError: (error) => setNameError(getErrorKey(error)),
+    onError: (error) => setJoinError(getErrorKey(error)),
   });
 
-  const isNameSubmitting = createSessionMutation.isPending || joinSessionMutation.isPending;
+  const isNameSubmitting = createSessionMutation.isPending;
+  const isJoinSubmitting = joinSessionMutation.isPending;
 
   function closeNameModal() {
     setNameModalOpen(false);
     setPendingAction(null);
-    setJoinTarget(null);
     setNameError(null);
     setSessionNameError(null);
   }
@@ -139,6 +125,13 @@ export default function Home() {
     setNameModalOpen(true);
   };
 
+  const handleOpenJoinCodeModal = () => {
+    setJoinError(null);
+    setNameError(null);
+    setNameDraft('');
+    setJoinCodeModalOpen(true);
+  };
+
   const handleJoin = () => {
     setJoinError(null);
     const normalizedCode = normalizeSessionCode(sessionCode);
@@ -153,6 +146,7 @@ export default function Home() {
         const store = useSessionStore.getState();
         const previousSessionHash = store.activeSessionHash;
         const membership = store.resumeSession(normalizedCode);
+        setJoinCodeModalOpen(false);
         notifySessionChanged(previousSessionHash, membership);
         navigate(membership.teamId ? '/bracket-tree' : '/team-locker');
       } catch (error) {
@@ -161,7 +155,18 @@ export default function Home() {
       return;
     }
 
-    lookupSessionMutation.mutate(normalizedCode);
+    const userName = nameDraft.trim();
+    if (!userName) {
+      setNameError('home.errors.name_required');
+      return;
+    }
+    if (userName.length > MAX_USER_NAME_LENGTH) {
+      setNameError('home.errors.name_too_long');
+      return;
+    }
+
+    setNameError(null);
+    joinSessionMutation.mutate({ code: normalizedCode, userName });
   };
 
   const submitName = () => {
@@ -189,11 +194,6 @@ export default function Home() {
     setSessionNameError(null);
     if (pendingAction === 'create') {
       createSessionMutation.mutate({ userName, sessionName });
-      return;
-    }
-
-    if (pendingAction === 'join' && joinTarget) {
-      joinSessionMutation.mutate({ session: joinTarget, userName });
     }
   };
 
@@ -231,6 +231,38 @@ export default function Home() {
             <span>{t('home.hero.line_2')}</span>
           </h1>
           <p className={styles.heroSubtitle}>{t('home.hero.subtitle')}</p>
+        </section>
+
+        <section className={styles.actionsSection}>
+          <Card>
+            <div className={styles.cardStack}>
+              <div className={styles.cardTitleRow}>
+                <span className={styles.cardIcon} aria-hidden="true">
+                  <HomeIcon size={16} />
+                </span>
+                <h2>{t('home.host.title')}</h2>
+              </div>
+              <p className={styles.cardDescription}>{t('home.host.description')}</p>
+              <Button variant="primary" onClick={handleCreate} fullWidth>
+                {t('home.host.cta')}
+              </Button>
+            </div>
+          </Card>
+
+          <Card>
+            <div className={styles.cardStack}>
+              <div className={styles.cardTitleRow}>
+                <span className={styles.cardIcon} aria-hidden="true">
+                  <LogIn size={16} />
+                </span>
+                <h2>{t('home.join.title')}</h2>
+              </div>
+              <p className={styles.cardDescription}>{t('home.join.description')}</p>
+              <Button variant="secondary" onClick={handleOpenJoinCodeModal} fullWidth>
+                {t('home.join.cta')}
+              </Button>
+            </div>
+          </Card>
         </section>
 
         {activeSession ? (
@@ -276,58 +308,6 @@ export default function Home() {
           </section>
         ) : null}
 
-        <section className={styles.actionsSection}>
-          <Card>
-            <div className={styles.cardStack}>
-              <div className={styles.cardTitleRow}>
-                <span className={styles.cardIcon} aria-hidden="true">
-                  <HomeIcon size={16} />
-                </span>
-                <h2>{t('home.host.title')}</h2>
-              </div>
-              <p className={styles.cardDescription}>{t('home.host.description')}</p>
-              <Button variant="primary" onClick={handleCreate} fullWidth>
-                {t('home.host.cta')}
-              </Button>
-            </div>
-          </Card>
-
-          <Card>
-            <div className={styles.cardStack}>
-              <div className={styles.cardTitleRow}>
-                <span className={styles.cardIcon} aria-hidden="true">
-                  <LogIn size={16} />
-                </span>
-                <h2>{t('home.join.title')}</h2>
-              </div>
-              <p className={styles.cardDescription}>{t('home.join.description')}</p>
-              <TextInput
-                label={t('home.join.input_label')}
-                hint={t('home.join.input_hint')}
-                placeholder={t('home.join.input_placeholder')}
-                value={sessionCode}
-                onChange={(value) => {
-                  setSessionCode(value);
-                  setJoinError(null);
-                }}
-                trailingAction={{
-                  icon: <Clipboard size={16} aria-hidden="true" />,
-                  label: t('common.paste'),
-                  onClick: () => void handlePaste(),
-                }}
-              />
-              {joinError ? (
-                <p className={styles.errorMessage} role="alert">
-                  {t(joinError)}
-                </p>
-              ) : null}
-              <Button variant="secondary" onClick={handleJoin} disabled={lookupSessionMutation.isPending} fullWidth>
-                {lookupSessionMutation.isPending ? t('home.join.checking') : t('home.join.cta')}
-              </Button>
-            </div>
-          </Card>
-        </section>
-
         <section className={styles.recentSection}>
           <div className={styles.recentHeadingRow}>
             <div>
@@ -371,7 +351,64 @@ export default function Home() {
       </div>
 
       <Modal
-        title={t(pendingAction === 'join' ? 'home.name_modal.join_title' : 'home.name_modal.create_title')}
+        title={t('home.join.title')}
+        open={joinCodeModalOpen}
+        onClose={() => {
+          if (!isJoinSubmitting) setJoinCodeModalOpen(false);
+        }}
+        closeLabel={t('common.close')}
+      >
+        <form
+          className={styles.modalStack}
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleJoin();
+          }}
+        >
+          <p className={styles.modalDescription}>{t('home.join.description')}</p>
+          <TextInput
+            label={t('home.join.input_label')}
+            hint={t('home.join.input_hint')}
+            placeholder={t('home.join.input_placeholder')}
+            value={sessionCode}
+            onChange={(value) => {
+              setSessionCode(value);
+              setJoinError(null);
+            }}
+            trailingAction={{
+              icon: <Clipboard size={16} aria-hidden="true" />,
+              label: t('common.paste'),
+              onClick: () => void handlePaste(),
+            }}
+          />
+          <TextInput
+            label={t('home.name_modal.label')}
+            placeholder={t('home.name_modal.placeholder')}
+            maxLength={MAX_USER_NAME_LENGTH}
+            value={nameDraft}
+            onChange={(value) => {
+              setNameDraft(value);
+              setNameError(null);
+            }}
+          />
+          {joinError ? (
+            <p className={styles.errorMessage} role="alert">
+              {t(joinError)}
+            </p>
+          ) : null}
+          {nameError ? (
+            <p className={styles.errorMessage} role="alert">
+              {t(nameError)}
+            </p>
+          ) : null}
+          <Button variant="primary" type="submit" disabled={isJoinSubmitting} fullWidth>
+            {isJoinSubmitting ? t('home.join.checking') : t('home.join.cta')}
+          </Button>
+        </form>
+      </Modal>
+
+      <Modal
+        title={t('home.name_modal.create_title')}
         open={nameModalOpen}
         onClose={() => {
           if (!isNameSubmitting) closeNameModal();
