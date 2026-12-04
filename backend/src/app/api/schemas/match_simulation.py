@@ -14,6 +14,9 @@ class SimulateMatchRequest(BaseModel):
     sessionHash: str = Field(min_length=1)
     iterations: int = Field(ge=1)
     legendsSides: list[Literal["home", "away"]] = Field(default_factory=list)
+    legendsPolicies: dict[
+        Literal["home", "away"], Literal["legends_ev", "legends_rl"]
+    ] | None = None
 
     @model_validator(mode="after")
     def _validate_legends_sides(self) -> SimulateMatchRequest:

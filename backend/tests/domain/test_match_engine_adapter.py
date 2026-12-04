@@ -116,7 +116,9 @@ def test_adapter_loads_configured_rl_policy_only_for_legends_sides(monkeypatch):
         "app.domain.matches.engine_adapter.load_trained_legends_policy",
         load_policy,
     )
-    adapter = MatchEngineAdapter(legends_model_path="models/legends.zip")
+    adapter = MatchEngineAdapter(
+        legends_model_path="backend/models/legends-ppo.zip"
+    )
 
     baseline = adapter.run(context, iterations=10, seed=3)
     trained = adapter.run(
@@ -124,11 +126,33 @@ def test_adapter_loads_configured_rl_policy_only_for_legends_sides(monkeypatch):
         iterations=10,
         seed=3,
         legends_sides=["home"],
+        legends_rl_sides=["home"],
     )
 
     assert baseline.policy_version == "heuristic-v1"
     assert trained.policy_version == "legends-ppo-v1"
-    assert load_calls == ["models/legends.zip"]
+    assert load_calls == ["backend/models/legends-ppo.zip"]
+
+
+def test_adapter_falls_back_to_ev_when_rl_model_zip_is_missing(monkeypatch):
+    context = _make_context()
+
+    def fail_if_loaded(path):
+        raise AssertionError(f"unexpected model load: {path}")
+
+    monkeypatch.setattr(
+        "app.domain.matches.engine_adapter.load_trained_legends_policy",
+        fail_if_loaded,
+    )
+    engine = MatchEngineAdapter(legends_model_path="missing-model.zip").run(
+        context,
+        iterations=10,
+        seed=3,
+        legends_sides=["home"],
+        legends_rl_sides=["home"],
+    )
+
+    assert engine.policy_version == "legends-ev-v1"
 
 
 def test_adapter_maps_engine_ids_to_database_ids():

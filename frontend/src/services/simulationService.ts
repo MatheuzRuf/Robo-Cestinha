@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/api';
+import type { LegendsPolicies } from '../stores/bracketStore';
 import type { SimulationResponse } from '../types/matchBroadcast';
 
 export interface RunSimulationInput {
@@ -6,6 +7,7 @@ export interface RunSimulationInput {
   sessionHash: string;
   iterations: number;
   legendsSides?: ('home' | 'away')[];
+  legendsPolicies?: LegendsPolicies;
   signal?: AbortSignal;
 }
 
@@ -38,12 +40,17 @@ export const simulationService = {
     sessionHash,
     iterations,
     legendsSides = [],
+    legendsPolicies,
     signal,
   }: RunSimulationInput): Promise<SimulationResponse> {
     const response = await fetch(`${API_BASE_URL}/matches/${encodeURIComponent(matchId)}/simulation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionHash, iterations, legendsSides }),
+      body: JSON.stringify(
+        legendsPolicies === undefined
+          ? { sessionHash, iterations, legendsSides }
+          : { sessionHash, iterations, legendsPolicies },
+      ),
       signal,
     });
 

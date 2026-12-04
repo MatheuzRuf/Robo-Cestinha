@@ -2116,26 +2116,15 @@ This does not prove superiority against real NBA games.
 
 # 20. Match Inference
 
-### Without `LEGENDS_MODEL_PATH`
+Legends EV and Legends RL can be selected independently for either team. The
+bracket button cycles through heuristic, EV, and RL. The configured
+`LEGENDS_MODEL_PATH` is used when provided; otherwise the backend looks for
+`backend/models/legends-ppo.zip`. If the ZIP is absent, an RL selection silently
+falls back to Legends EV.
 
-Uses:
+When the ZIP is available, the adapter:
 
-```text
-LegendsPolicy
-```
-
-### With `LEGENDS_MODEL_PATH`
-
-Uses:
-
-```text
-TrainedLegendsPolicy
-```
-
-The adapter:
-
-1. checks whether the file exists;
-2. loads the `MaskablePPO` model;
+1. loads the `MaskablePPO` model;
 3. generates the observation and mask;
 4. calls the model in deterministic mode;
 5. translates the action into `ActionDecision` format.

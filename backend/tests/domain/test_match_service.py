@@ -61,6 +61,7 @@ class FakeAdapter:
         self.run_error = run_error
         self.run_calls = 0
         self.legends_sides = None
+        self.legends_rl_sides = None
         self.engine = EngineSimulationResult(
             iterations_completed=30,
             overtime_iterations=0,
@@ -70,9 +71,12 @@ class FakeAdapter:
             termination_reason="iteration_limit",
         )
 
-    def run(self, context, iterations, seed, legends_sides=None):
+    def run(
+        self, context, iterations, seed, legends_sides=None, legends_rl_sides=None
+    ):
         self.run_calls += 1
         self.legends_sides = legends_sides
+        self.legends_rl_sides = legends_rl_sides
         if self.run_error is not None:
             raise self.run_error
         return self.engine.model_copy(
@@ -132,6 +136,20 @@ async def test_service_passes_both_legends_sides_to_storage_and_engine():
     assert repo.legends_sides == ["home", "away"]
     assert adapter.legends_sides == ["home", "away"]
     assert result.legends_sides == ["home", "away"]
+
+
+@pytest.mark.asyncio
+async def test_service_passes_selected_rl_sides_to_engine():
+    service, repo, adapter = _service()
+    await service.simulate_match(
+        "RC-X",
+        uuid.uuid4(),
+        iterations=30,
+        legends_sides=["home", "away"],
+        legends_rl_sides=["away"],
+    )
+    assert repo.legends_sides == ["home", "away"]
+    assert adapter.legends_rl_sides == ["away"]
 
 
 @pytest.mark.asyncio

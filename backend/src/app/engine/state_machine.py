@@ -36,12 +36,14 @@ class StateMachine:
         rng: random.Random,
         legends_team_ids: set[str] | None = None,
         legends_policy: ActionPolicy | None = None,
+        legends_policies_by_team: dict[str, ActionPolicy] | None = None,
     ):
         """Cria a máquina usando o gerador aleatório compartilhado."""
         self.rng = rng
         self.legends_team_ids = legends_team_ids or set()
         self.heuristic_policy = HeuristicPolicy()
         self.legends_policy = legends_policy or LegendsPolicy()
+        self.legends_policies_by_team = legends_policies_by_team or {}
 
     def _decide_action(
         self, state: GameState, override: ActionDecision | None = None
@@ -50,9 +52,12 @@ class StateMachine:
         if override is not None:
             return override
         policy: ActionPolicy = (
-            self.legends_policy
-            if state.attacking_team.team_id in self.legends_team_ids
-            else self.heuristic_policy
+            self.legends_policies_by_team.get(
+                state.attacking_team.team_id,
+                self.legends_policy
+                if state.attacking_team.team_id in self.legends_team_ids
+                else self.heuristic_policy,
+            )
         )
         return policy.decide(state, self.rng)
 

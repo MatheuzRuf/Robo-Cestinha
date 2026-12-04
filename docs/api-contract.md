@@ -10,15 +10,19 @@ Request body:
 {
   "sessionHash": "RC-1234",
   "iterations": 1000,
-  "legendsSides": ["home", "away"]
+  "legendsPolicies": {
+    "home": "legends_ev",
+    "away": "legends_rl"
+  }
 }
 ```
 
-`legendsSides` é uma lista opcional que aceita `home`, `away` ou ambos. Se
-omitida ou vazia, os dois times usam as heurísticas padrão. Cada lado listado
-usa a política Legends de valor esperado; isso não altera os atributos dos
-jogadores. A resposta registra `simulation.legendsSides` e
-`simulation.policyVersion`.
+`legendsPolicies` é opcional e permite selecionar `legends_ev` ou `legends_rl`
+para cada lado. Lados omitidos usam as heurísticas padrão. Se o ZIP do modelo RL
+não estiver disponível, uma seleção `legends_rl` usa Legends EV como fallback.
+Clientes legados ainda podem enviar `legendsSides`; esses lados usam Legends EV.
+A resposta registra os lados Legends em `simulation.legendsSides` e a política
+efetiva em `simulation.policyVersion`.
 
 ## Response
 

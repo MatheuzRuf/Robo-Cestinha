@@ -43,6 +43,7 @@ class MatchService:
         match_id: uuid.UUID,
         iterations: int,
         legends_sides: list[Literal["home", "away"]] | None = None,
+        legends_rl_sides: list[Literal["home", "away"]] | None = None,
     ) -> MatchSimulationResult:
         """Run and persist a simulated match.
 
@@ -51,6 +52,7 @@ class MatchService:
             match_id: Match to simulate.
             iterations: Maximum number of normal-play transitions.
             legends_sides: Match sides controlled by the Legends policy.
+            legends_rl_sides: Selected sides that should use the trained RL policy.
 
         Returns:
             The completed simulation result.
@@ -68,6 +70,9 @@ class MatchService:
 
         context = await self._repository.get_match_context(session_hash, match_id)
         selected_sides = legends_sides or []
+        selected_rl_sides = legends_rl_sides or []
+        if any(side not in selected_sides for side in selected_rl_sides):
+            raise ValueError("legends_rl_sides must be included in legends_sides")
         reserved = await self._repository.reserve_simulation(
             match_id, iterations, selected_sides
         )
@@ -79,6 +84,7 @@ class MatchService:
                 iterations,
                 reserved.random_seed,
                 selected_sides,
+                selected_rl_sides,
             )
             result = self._engine_adapter.to_domain_result(
                 engine_result, context, iterations

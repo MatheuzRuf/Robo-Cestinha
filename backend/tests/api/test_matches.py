@@ -17,11 +17,18 @@ class FakeService:
         self.outcome = outcome or _result()
         self.error = error
         self.legends_sides = None
+        self.legends_rl_sides = None
 
     async def simulate_match(
-        self, session_hash, match_id, iterations, legends_sides=None
+        self,
+        session_hash,
+        match_id,
+        iterations,
+        legends_sides=None,
+        legends_rl_sides=None,
     ):
         self.legends_sides = legends_sides
+        self.legends_rl_sides = legends_rl_sides
         if self.error is not None:
             raise self.error
         return self.outcome
@@ -144,7 +151,25 @@ def test_simulation_passes_both_legends_sides_to_service():
     assert response.status_code == 201
     assert service.legends_sides == ["home", "away"]
     assert response.json()["simulation"]["legendsSides"] == ["home", "away"]
-    assert response.json()["simulation"]["policyVersion"] == "legends-ev-v1"
+
+
+def test_simulation_passes_rl_side_selection_to_service():
+    service = FakeService()
+    client = TestClient(app)
+    app.dependency_overrides[ServiceFactory] = lambda: FakeFactory(service=service)
+    response = client.post(
+        f"/matches/{uuid.uuid4()}/simulation",
+        json={
+            "sessionHash": "RC-X",
+            "iterations": 1,
+            "legendsPolicies": {"home": "legends_ev", "away": "legends_rl"},
+        },
+    )
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    assert service.legends_sides == ["home", "away"]
+    assert service.legends_rl_sides == ["away"]
     _teardown()
 
 

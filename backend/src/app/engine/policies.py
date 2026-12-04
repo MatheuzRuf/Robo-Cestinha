@@ -25,6 +25,7 @@ from app.engine.heuristics import (
 HEURISTIC_POLICY_VERSION = "heuristic-v1"
 LEGENDS_POLICY_VERSION = "legends-ev-v1"
 LEGENDS_RL_POLICY_VERSION = "legends-ppo-v1"
+LEGENDS_MIXED_POLICY_VERSION = "legends-mixed-v1"
 
 
 @dataclass(frozen=True)

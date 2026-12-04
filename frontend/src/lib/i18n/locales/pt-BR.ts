@@ -246,7 +246,8 @@ export const ptBR = {
       error: 'Não foi possível carregar a partida.',
       retry: 'TENTAR NOVAMENTE',
       setup_title: 'Configurar partida',
-      legends_description: 'Ative Legends para cada equipe no chaveamento antes de iniciar a partida.',
+      legends_description:
+        'Use o botão Legends no chaveamento para alternar entre heurística, Legends EV e Legends RL para cada equipe.',
       start: 'INICIAR SIMULAÇÃO',
       legends_active: 'Estratégia ativa: Legends — {teams}',
       standard_active: 'Estratégia ativa: padrão',
@@ -341,7 +342,10 @@ export const ptBR = {
     },
     legends: {
       label: 'LEGENDS',
-      enable_for: 'Ativar Legends para {team}',
+      legends_ev_label: 'LEGENDS EV',
+      legends_rl_label: 'LEGENDS RL',
+      enable_ev_for: 'Ativar Legends EV para {team}',
+      switch_to_rl_for: 'Mudar para Legends RL para {team}',
       disable_for: 'Desativar Legends para {team}',
     },
     loading: 'Carregando chaveamento…',

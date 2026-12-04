@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -90,11 +90,26 @@ async def simulate_match(
     """
 
     try:
+        legends_sides: list[Literal["home", "away"]] = (
+            list(payload.legendsPolicies)
+            if payload.legendsPolicies is not None
+            else payload.legendsSides
+        )
+        legends_rl_sides: list[Literal["home", "away"]] = (
+            [
+                side
+                for side, policy in payload.legendsPolicies.items()
+                if policy == "legends_rl"
+            ]
+            if payload.legendsPolicies is not None
+            else []
+        )
         result = await factory.match_service().simulate_match(
             session_hash=payload.sessionHash,
             match_id=match_id,
             iterations=payload.iterations,
-            legends_sides=payload.legendsSides,
+            legends_sides=legends_sides,
+            legends_rl_sides=legends_rl_sides,
         )
     except MatchOrSessionNotFoundError as error:
         raise HTTPException(

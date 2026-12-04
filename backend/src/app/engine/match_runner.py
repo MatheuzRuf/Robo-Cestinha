@@ -9,6 +9,7 @@ from app.engine.entities import GameState, LiveTeam
 from app.engine.grid import GRID_HEIGHT, GRID_WIDTH, CourtPosition
 from app.engine.policies import (
     HEURISTIC_POLICY_VERSION,
+    LEGENDS_MIXED_POLICY_VERSION,
     LEGENDS_POLICY_VERSION,
     LEGENDS_RL_POLICY_VERSION,
     ActionPolicy,
@@ -39,6 +40,7 @@ class MatchRunner:
         seed: int = 42,
         legends_sides: list[Literal["home", "away"]] | None = None,
         legends_policy: ActionPolicy | None = None,
+        legends_rl_sides: list[Literal["home", "away"]] | None = None,
     ):
         """Inicializa times, posições e aleatoriedade determinística."""
         selected_sides = legends_sides or []
@@ -49,6 +51,14 @@ class MatchRunner:
         self.legends_sides = [
             side for side in ("home", "away") if side in selected_sides
         ]
+        selected_rl_sides = (
+            selected_sides if legends_policy is not None and legends_rl_sides is None
+            else legends_rl_sides or []
+        )
+        if any(side not in self.legends_sides for side in selected_rl_sides):
+            raise ValueError("legends_rl_sides must be included in legends_sides")
+        if len(set(selected_rl_sides)) != len(selected_rl_sides):
+            raise ValueError("legends_rl_sides must not contain duplicates")
         self.state = GameState(home_team, away_team)
         self.rng = random.Random(seed)
         legends_team_ids = {
@@ -58,15 +68,25 @@ class MatchRunner:
         }
         self.policy_version = HEURISTIC_POLICY_VERSION
         if self.legends_sides:
-            self.policy_version = (
-                LEGENDS_RL_POLICY_VERSION
-                if legends_policy is not None
-                else LEGENDS_POLICY_VERSION
-            )
+            if not selected_rl_sides:
+                self.policy_version = LEGENDS_POLICY_VERSION
+            elif len(selected_rl_sides) == len(self.legends_sides):
+                self.policy_version = LEGENDS_RL_POLICY_VERSION
+            else:
+                self.policy_version = LEGENDS_MIXED_POLICY_VERSION
+        policy_by_team = {
+            team.team_id: legends_policy
+            for side, team in (("home", home_team), ("away", away_team))
+            if side in selected_rl_sides and legends_policy is not None
+        }
+        legacy_legends_policy = (
+            legends_policy if legends_rl_sides is None else None
+        )
         self.fsm = StateMachine(
             self.rng,
             legends_team_ids=legends_team_ids,
-            legends_policy=legends_policy,
+            legends_policy=legacy_legends_policy,
+            legends_policies_by_team=policy_by_team,
         )
 
         # Initialize

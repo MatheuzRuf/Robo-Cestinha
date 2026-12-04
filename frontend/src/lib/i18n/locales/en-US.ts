@@ -246,7 +246,8 @@ export const enUS = {
       error: 'Could not load the match.',
       retry: 'RETRY MATCH',
       setup_title: 'Set up match',
-      legends_description: 'Enable Legends for each team in the bracket before starting the match.',
+      legends_description:
+        'Use the Legends button in the bracket to switch each team between heuristics, Legends EV, and Legends RL.',
       start: 'START SIMULATION',
       legends_active: 'Active strategy: Legends — {teams}',
       standard_active: 'Active strategy: standard',
@@ -341,7 +342,10 @@ export const enUS = {
     },
     legends: {
       label: 'LEGENDS',
-      enable_for: 'Enable Legends for {team}',
+      legends_ev_label: 'LEGENDS EV',
+      legends_rl_label: 'LEGENDS RL',
+      enable_ev_for: 'Enable Legends EV for {team}',
+      switch_to_rl_for: 'Switch to Legends RL for {team}',
       disable_for: 'Disable Legends for {team}',
     },
     loading: 'Loading bracket…',

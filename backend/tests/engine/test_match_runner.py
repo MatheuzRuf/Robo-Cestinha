@@ -47,7 +47,12 @@ def _team(team_id, roster):
     )
 
 
-def _make_runner(seed=7, legends_sides=None):
+def _make_runner(
+    seed=7,
+    legends_sides=None,
+    legends_policy=None,
+    legends_rl_sides=None,
+):
     home_roster = [f"h{i}" for i in range(5)]
     away_roster = [f"a{i}" for i in range(5)]
     home = _team("home", home_roster)
@@ -57,7 +62,14 @@ def _make_runner(seed=7, legends_sides=None):
     ]
     home_team = LiveTeam.from_team_and_players(home, players)
     away_team = LiveTeam.from_team_and_players(away, players)
-    return MatchRunner(home_team, away_team, seed=seed, legends_sides=legends_sides)
+    return MatchRunner(
+        home_team,
+        away_team,
+        seed=seed,
+        legends_sides=legends_sides,
+        legends_policy=legends_policy,
+        legends_rl_sides=legends_rl_sides,
+    )
 
 
 def test_frame_count_is_initial_plus_one_per_transition():
@@ -198,6 +210,27 @@ def test_legends_policy_controls_both_selected_sides():
 
     runner.state.possession_team_id = "away"
     assert runner.fsm._decide_action(runner.state) is legends_decision
+
+
+def test_match_can_use_ev_and_rl_for_different_sides():
+    rl_policy = Mock()
+    runner = _make_runner(
+        seed=11,
+        legends_sides=["home", "away"],
+        legends_policy=rl_policy,
+        legends_rl_sides=["away"],
+    )
+    ev_decision = object()
+    rl_decision = object()
+    runner.fsm.legends_policy.decide = Mock(return_value=ev_decision)
+    rl_policy.decide.return_value = rl_decision
+
+    assert runner.policy_version == "legends-mixed-v1"
+    assert runner.fsm._decide_action(runner.state) is ev_decision
+
+    runner.state.possession_team_id = "away"
+    runner.state.active_handler_id = "a0"
+    assert runner.fsm._decide_action(runner.state) is rl_decision
 
 
 def test_legends_policy_passes_to_teammate_with_higher_expected_shot_value():
