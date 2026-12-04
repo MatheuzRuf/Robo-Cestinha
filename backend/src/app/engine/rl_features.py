@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import numpy as np
 
+from app.engine.clock import (
+    BACKCOURT_SHOT_FINAL_GAME_SECONDS,
+    DESPERATION_CLOCK_THRESHOLD_SECONDS,
+    is_clutch_time,
+)
 from app.engine.entities import GameState
 from app.engine.grid import GRID_HEIGHT, GRID_WIDTH, Direction
 from app.engine.heuristics import legal_move_directions
@@ -27,9 +32,28 @@ MOVE_DIRECTIONS = (
 def action_mask(state: GameState) -> np.ndarray:
     """Return valid action ids for the current ball handler."""
     mask = np.zeros(ACTION_COUNT, dtype=np.bool_)
-    mask[0] = True
 
     handler = state.attacking_team.get_player(state.active_handler_id)
+    is_attacking_home = state.is_attacking_team_home()
+    midcourt_x = GRID_WIDTH // 2
+    is_in_backcourt = (
+        handler.court_pos.x < midcourt_x
+        if is_attacking_home
+        else handler.court_pos.x > midcourt_x
+    )
+    is_clock_expiring = (
+        state.clock.shot_clock_remaining <= DESPERATION_CLOCK_THRESHOLD_SECONDS
+        or state.clock.game_clock_remaining <= BACKCOURT_SHOT_FINAL_GAME_SECONDS
+    )
+    mask[0] = (
+        not is_in_backcourt
+        or is_clock_expiring
+        or is_clutch_time(
+            state.clock.quarter,
+            state.clock.game_clock_remaining,
+        )
+    )
+
     teammates = [
         player
         for player in state.attacking_team.get_on_court_players()

@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 from app.data_ingestion.schemas import Player, PlayerAttributes, Team, TeamStats
 from app.engine.entities import LiveTeam
+from app.engine.grid import CourtPosition
 from app.engine.match_runner import MatchRunner
 from app.engine.policies import LegendsPolicy
 
@@ -238,6 +239,8 @@ def test_legends_policy_passes_to_teammate_with_higher_expected_shot_value():
     runner.state.active_handler_id = "h0"
     handler = runner.state.home_team.get_player("h0")
     receiver = runner.state.home_team.get_player("h1")
+    handler.court_pos = CourtPosition(11, 3)
+    receiver.court_pos = CourtPosition(13, 3)
     handler.attributes = handler.attributes.model_copy(
         update={"two_pt_pct": 0.3, "three_pt_pct": 0.3}
     )

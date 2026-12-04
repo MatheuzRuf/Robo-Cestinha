@@ -10,6 +10,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+DESPERATION_CLOCK_THRESHOLD_SECONDS = 2.0
+BACKCOURT_SHOT_FINAL_GAME_SECONDS = 10.0
+CLUTCH_TIME_REMAINING_SECONDS = 5 * 60.0
+
+
+def is_clutch_time(quarter: int, game_clock_remaining: float) -> bool:
+    """Return whether the game is in the final five minutes of the fourth quarter or OT."""
+    return quarter >= 4 and game_clock_remaining <= CLUTCH_TIME_REMAINING_SECONDS
+
 
 @dataclass
 class GameClock:

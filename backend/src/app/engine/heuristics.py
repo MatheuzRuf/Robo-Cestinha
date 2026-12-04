@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import random
 
+from app.engine.clock import DESPERATION_CLOCK_THRESHOLD_SECONDS, is_clutch_time
 from app.engine.entities import GameState, LivePlayer, LiveTeam
 from app.engine.grid import (
     DIRECTION_VECTORS,
@@ -31,12 +32,11 @@ def decide_handler_action(state: GameState, rng: random.Random) -> str:
     """Escolhe entre ``PASS``, ``MOVE`` e ``SHOOT`` respeitando a distância à cesta.
 
     Arremessos normais só acontecem até ``MAX_NORMAL_SHOT_RANGE_FT``; além disso
-    só há ``SHOOT`` no estouro do relógio (``shot_clock <= 2.0``, arremesso de
-    desespero).
+    só há ``SHOOT`` no estouro do relógio (arremesso de desespero).
     """
     shot_clock = state.clock.shot_clock_remaining
 
-    if shot_clock <= 2.0:
+    if shot_clock <= DESPERATION_CLOCK_THRESHOLD_SECONDS:
         return "SHOOT"
 
     handler = state.attacking_team.get_player(state.active_handler_id)
@@ -347,17 +347,20 @@ def shot_make_probability(
         if not is_three and dist_ft <= 10.0:
             base_pct = min(0.78, base_pct + 0.04)
 
-        if dist_ft > 30.0:
-            heave_factor = max(0.12, 1.0 - (dist_ft - 30.0) / 22.0)
-            base_pct = max(0.04, base_pct * heave_factor)
+        if dist_ft > THREE_POINT_RADIUS_FT:
+            excess_range = dist_ft - THREE_POINT_RADIUS_FT
+            range_factor = max(0.08, 1.0 - (excess_range / 22.0) ** 2)
+            base_pct = max(0.04, base_pct * range_factor)
 
     if shooter.current_stamina < 0.40:
         stamina_penalty = (0.40 - shooter.current_stamina) * 0.25
         floor = 0.03 if (dist_ft is not None and dist_ft > 30.0) else 0.15
         base_pct = max(floor, base_pct - stamina_penalty)
 
-    score_diff = abs(game_state.home_team.score - game_state.away_team.score)
-    if game_state.clock.quarter >= 4 and score_diff <= 5:
+    if is_clutch_time(
+        game_state.clock.quarter,
+        game_state.clock.game_clock_remaining,
+    ):
         clutch_bonus = (shooter.attributes.clutch_factor - 0.5) * 0.12
         base_pct = min(0.95, max(0.10, base_pct + clutch_bonus))
 
@@ -373,8 +376,9 @@ def expected_shot_points(
     shot_position = position or shooter.court_pos
     is_team_a = game_state.is_attacking_team_home()
     is_three = is_three_pointer(shot_position, is_team_a)
+    dist_ft = distance_to_hoop_ft(shot_position, is_team_a)
     points = 3 if is_three else 2
-    return points * shot_make_probability(shooter, is_three, game_state)
+    return points * shot_make_probability(shooter, is_three, game_state, dist_ft)
 
 
 def resolve_shot(
