@@ -229,6 +229,12 @@ export const ptBR = {
       label_on: 'SFX ON',
       label_off: 'SFX OFF',
     },
+    decision_mode: {
+      heuristic: 'HEURÍSTICA',
+      legends_ev: 'LEGENDS EV',
+      legends_rl: 'LEGENDS RL',
+      aria_label: 'Modo de decisão de {team}: {mode}',
+    },
     loading_screen: {
       eyebrow: 'TRANSMISSÃO DA PARTIDA',
       headline: 'Preparando a Quadra',
@@ -247,7 +253,9 @@ export const ptBR = {
       retry: 'TENTAR NOVAMENTE',
       setup_title: 'Configurar partida',
       legends_description:
-        'Use o botão Legends no chaveamento para alternar entre heurística, Legends EV e Legends RL para cada equipe.',
+        'Escolha o modo de decisão ofensiva de cada equipe antes de iniciar a simulação (Heurística, Legends EV ou Legends RL).',
+      home_side: 'Time da casa',
+      away_side: 'Time visitante',
       start: 'INICIAR SIMULAÇÃO',
       legends_active: 'Estratégia ativa: Legends — {teams}',
       standard_active: 'Estratégia ativa: padrão',

@@ -22,6 +22,7 @@ interface BracketStoreState {
   loadBracket: (context: BracketContext) => Promise<void>;
   generateBracket: (context: BracketContext) => Promise<void>;
   cycleLegendsMode: (sessionHash: string, matchId: string, side: MatchSide) => void;
+  setLegendsMode: (sessionHash: string, matchId: string, side: MatchSide, mode: LegendsMode) => void;
   reset: () => void;
 }
 
@@ -154,6 +155,21 @@ export const useBracketStore = create<BracketStoreState>()(
             },
           };
         });
+      },
+
+      setLegendsMode(sessionHash, matchId, side, mode) {
+        set((state) => ({
+          legendsModesBySessionHash: {
+            ...state.legendsModesBySessionHash,
+            [sessionHash]: {
+              ...state.legendsModesBySessionHash[sessionHash],
+              [matchId]: {
+                ...state.legendsModesBySessionHash[sessionHash]?.[matchId],
+                [side]: mode,
+              },
+            },
+          },
+        }));
       },
 
       reset() {

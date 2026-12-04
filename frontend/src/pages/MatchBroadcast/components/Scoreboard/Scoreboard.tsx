@@ -4,11 +4,17 @@ import { Button } from '../../../../components/Button';
 import { NbaImage } from '../../../../components/NbaImage';
 import { SegmentedControl } from '../../../../components/SegmentedControl';
 import { useTranslation } from '../../../../lib/i18n/i18n';
-import type { SimulationTeam, Speed } from '../../../../types/matchBroadcast';
+import type { DecisionMode, SimulationTeam, Speed } from '../../../../types/matchBroadcast';
 import styles from '../../MatchBroadcast.module.css';
 
 const SCORE_DELTA_HOLD_MS = 900;
 const MAX_ANIMATED_DELTA = 4;
+
+function decisionModeClass(mode: DecisionMode): string {
+  if (mode === 'legends_rl') return styles.decisionModeLegendsRl;
+  if (mode === 'legends_ev') return styles.decisionModeLegendsEv;
+  return styles.decisionModeHeuristic;
+}
 
 function TeamSummaryBlock({
   side,
@@ -16,13 +22,22 @@ function TeamSummaryBlock({
   score,
   hasPossession,
   delta,
+  decisionMode,
 }: {
   side: 'home' | 'away';
   team: SimulationTeam;
   score: number;
   hasPossession: boolean;
   delta: number | null;
+  decisionMode: DecisionMode;
 }) {
+  const { t } = useTranslation();
+  const modeLabel = t(`match_broadcast.decision_mode.${decisionMode}`);
+  const modeAriaLabel = t('match_broadcast.decision_mode.aria_label', {
+    team: team.name,
+    mode: modeLabel,
+  });
+
   return (
     <div
       className={`${styles.teamSummary} ${hasPossession ? styles.hasPossession : ''} ${
@@ -39,10 +54,19 @@ function TeamSummaryBlock({
         />
         <div className={styles.teamCopy}>
           <strong>{team.name}</strong>
-          <span className={styles.teamMeta}>
-            {hasPossession ? <CircleDot className={styles.possessionIcon} size={12} aria-hidden="true" /> : null}
-            {team.abbreviation}
-          </span>
+          <div className={styles.teamSubline}>
+            <span className={styles.teamMeta}>
+              {hasPossession ? <CircleDot className={styles.possessionIcon} size={12} aria-hidden="true" /> : null}
+              {team.abbreviation}
+            </span>
+            <span
+              className={`${styles.decisionModeBadge} ${decisionModeClass(decisionMode)}`}
+              title={modeAriaLabel}
+              aria-label={modeAriaLabel}
+            >
+              {modeLabel}
+            </span>
+          </div>
         </div>
       </div>
       <span className={styles.scoreWrap}>
@@ -65,6 +89,8 @@ type ScoreboardProps = {
   awayTeam: SimulationTeam;
   homeScore: number;
   awayScore: number;
+  homeDecisionMode: DecisionMode;
+  awayDecisionMode: DecisionMode;
   possessionTeamId: string | null;
   frameNumber: number;
   speed: Speed;
@@ -82,6 +108,8 @@ export function Scoreboard({
   awayTeam,
   homeScore,
   awayScore,
+  homeDecisionMode,
+  awayDecisionMode,
   possessionTeamId,
   frameNumber,
   speed,
@@ -136,6 +164,7 @@ export function Scoreboard({
         score={homeScore}
         hasPossession={possessionTeamId === homeTeam.teamId}
         delta={deltas.home}
+        decisionMode={homeDecisionMode}
       />
       <div className={styles.clockPanel}>
         <span className={`${styles.statusBadge} ${statusClass}`.trim()}>
@@ -184,6 +213,7 @@ export function Scoreboard({
         score={awayScore}
         hasPossession={possessionTeamId === awayTeam.teamId}
         delta={deltas.away}
+        decisionMode={awayDecisionMode}
       />
     </section>
   );

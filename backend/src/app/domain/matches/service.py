@@ -119,6 +119,12 @@ class MatchService:
             raise SimulationNotFoundError(match_id)
 
         home_team, away_team = view.home_team, view.away_team
+        legends_sides = view.simulation.legends_sides or []
+        policy_version = view.simulation.policy_version or "heuristic-v1"
+        stored_policies = getattr(view.simulation, "legends_policies", None)
+        legends_policies = _resolve_legends_policies(
+            stored_policies, legends_sides, policy_version
+        )
         return MatchSimulationResult(
             match_id=view.match.id,
             session_hash=session_hash,
@@ -146,8 +152,9 @@ class MatchService:
             players=list(self._players_payload(view)),
             frames=view.frames,
             events=view.events,
-            legends_sides=view.simulation.legends_sides or [],
-            policy_version=view.simulation.policy_version or "heuristic-v1",
+            legends_sides=legends_sides,
+            legends_policies=legends_policies,
+            policy_version=policy_version,
         )
 
     @staticmethod
@@ -176,3 +183,20 @@ class MatchService:
         return list(rows("home", view.home_team, view.home_players)) + list(
             rows("away", view.away_team, view.away_players)
         )
+
+
+def _resolve_legends_policies(
+    stored_policies: dict[str, str] | None,
+    legends_sides: list[str],
+    policy_version: str,
+) -> dict[str, str]:
+    """Return per-side Legends policies, inferring from legacy fields when absent."""
+    if isinstance(stored_policies, dict) and stored_policies:
+        return dict(stored_policies)
+    if not legends_sides:
+        return {}
+    if policy_version == "legends-ppo-v1":
+        return {side: "legends_rl" for side in legends_sides}
+    if policy_version == "legends-ev-v1":
+        return {side: "legends_ev" for side in legends_sides}
+    return {}

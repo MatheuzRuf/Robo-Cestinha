@@ -98,8 +98,10 @@ def test_adapter_selects_and_reports_both_legends_policy_sides():
     result = adapter.to_domain_result(engine, context, iterations=20)
 
     assert engine.legends_sides == ["home", "away"]
+    assert engine.legends_policies == {"home": "legends_ev", "away": "legends_ev"}
     assert engine.policy_version == "legends-ev-v1"
     assert result.legends_sides == ["home", "away"]
+    assert result.legends_policies == {"home": "legends_ev", "away": "legends_ev"}
     assert result.policy_version == "legends-ev-v1"
 
 

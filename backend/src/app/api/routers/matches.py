@@ -51,6 +51,7 @@ def _build_response(result: MatchSimulationResult) -> MatchSimulationResponse:
             overtimeIterations=result.overtime_iterations,
             terminationReason=result.termination_reason,
             legendsSides=result.legends_sides,
+            legendsPolicies=result.legends_policies,
             policyVersion=result.policy_version,
         ),
         teams=TeamPairSchema(home=result.teams["home"], away=result.teams["away"]),

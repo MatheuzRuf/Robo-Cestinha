@@ -67,6 +67,10 @@ class MatchRunner:
             if side in self.legends_sides
         }
         self.policy_version = HEURISTIC_POLICY_VERSION
+        self.legends_policies: dict[str, str] = {
+            side: ("legends_rl" if side in selected_rl_sides else "legends_ev")
+            for side in self.legends_sides
+        }
         if self.legends_sides:
             if not selected_rl_sides:
                 self.policy_version = LEGENDS_POLICY_VERSION
@@ -232,6 +236,7 @@ class MatchRunner:
             winner_team_id=winner_team_id,
             termination_reason=termination_reason,
             legends_sides=self.legends_sides,
+            legends_policies=self.legends_policies,
             policy_version=self.policy_version,
         )
 

@@ -203,4 +203,5 @@ class EngineSimulationResult(BaseModel):
     termination_reason: str = ""
     engine_version: str = "1.0.0"
     legends_sides: list[str] = Field(default_factory=list)
+    legends_policies: dict[str, str] = Field(default_factory=dict)
     policy_version: str = "heuristic-v1"

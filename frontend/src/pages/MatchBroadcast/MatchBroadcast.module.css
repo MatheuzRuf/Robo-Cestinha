@@ -43,6 +43,44 @@
   color: var(--color-text-muted);
 }
 
+.setupModes {
+  width: 100%;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.setupModeItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-surface-raised) 60%, transparent);
+}
+
+.setupTeamInfo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.setupTeamLogo {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-sm);
+}
+
+.setupTeamName {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
 .scoreboard {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -110,22 +148,37 @@
 .teamCopy {
   min-width: 0;
   display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .awaySummary .teamCopy {
-  flex-direction: row-reverse;
+  align-items: flex-end;
 }
 
 .teamCopy strong {
   display: block;
+  max-width: 100%;
   overflow: hidden;
-  font-size: 0.94rem;
+  font-size: 0.92rem;
   font-weight: 700;
+  line-height: 1.15;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.teamSubline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.awaySummary .teamSubline {
+  flex-direction: row-reverse;
 }
 
 .teamMeta {
@@ -134,12 +187,43 @@
   gap: 3px;
   flex-shrink: 0;
   color: var(--color-text-muted);
-  font: 600 0.7rem var(--font-mono);
+  font: 600 0.68rem/1 var(--font-mono);
   letter-spacing: 0.05em;
 }
 
 .awaySummary .teamMeta {
   justify-content: flex-end;
+}
+
+.decisionModeBadge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  font: 700 0.58rem/1.1 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.decisionModeHeuristic {
+  background: color-mix(in srgb, var(--color-surface-raised) 85%, transparent);
+  border-color: var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.decisionModeLegendsEv {
+  background: color-mix(in srgb, var(--color-primary) 15%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
+  color: var(--color-primary);
+}
+
+.decisionModeLegendsRl {
+  background: color-mix(in srgb, var(--color-trajectory-opponent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--color-trajectory-opponent) 55%, transparent);
+  color: var(--color-trajectory-opponent);
 }
 
 .possessionIcon {
@@ -578,6 +662,14 @@
   .awaySummary .scoreWrap {
     grid-column: 2;
     justify-self: end;
+  }
+
+  .awaySummary .teamCopy {
+    align-items: flex-start;
+  }
+
+  .awaySummary .teamSubline {
+    flex-direction: row;
   }
 
   .awaySummary .teamMeta {

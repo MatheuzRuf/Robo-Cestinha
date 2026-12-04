@@ -229,6 +229,12 @@ export const enUS = {
       label_on: 'SFX ON',
       label_off: 'SFX OFF',
     },
+    decision_mode: {
+      heuristic: 'HEURISTIC',
+      legends_ev: 'LEGENDS EV',
+      legends_rl: 'LEGENDS RL',
+      aria_label: '{team} decision mode: {mode}',
+    },
     loading_screen: {
       eyebrow: 'GAME DAY BROADCAST',
       headline: 'Preparing the Arena',
@@ -247,7 +253,9 @@ export const enUS = {
       retry: 'RETRY MATCH',
       setup_title: 'Set up match',
       legends_description:
-        'Use the Legends button in the bracket to switch each team between heuristics, Legends EV, and Legends RL.',
+        'Choose each team’s offensive decision mode before starting the simulation (Heuristic, Legends EV, or Legends RL).',
+      home_side: 'Home team',
+      away_side: 'Away team',
       start: 'START SIMULATION',
       legends_active: 'Active strategy: Legends — {teams}',
       standard_active: 'Active strategy: standard',

@@ -1,4 +1,5 @@
 export type Speed = 1 | 1.5 | 2;
+export type DecisionMode = 'heuristic' | 'legends_ev' | 'legends_rl';
 
 export interface SimulationTeam {
   teamId: string;
@@ -77,6 +78,7 @@ export interface SimulationResponse {
     overtimeIterations: number;
     terminationReason: string;
     legendsSides: ('home' | 'away')[];
+    legendsPolicies?: Partial<Record<'home' | 'away', Exclude<DecisionMode, 'heuristic'>>>;
     policyVersion: string;
   };
   teams: {

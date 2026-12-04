@@ -42,6 +42,9 @@ class SimulationSummarySchema(BaseModel):
     overtimeIterations: int
     terminationReason: str
     legendsSides: list[Literal["home", "away"]] = Field(default_factory=list)
+    legendsPolicies: dict[
+        Literal["home", "away"], Literal["legends_ev", "legends_rl"]
+    ] = Field(default_factory=dict)
     policyVersion: str = "heuristic-v1"
 
 

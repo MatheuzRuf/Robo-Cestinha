@@ -155,6 +155,9 @@ def test_simulation_passes_both_legends_sides_to_service():
 
 def test_simulation_passes_rl_side_selection_to_service():
     service = FakeService()
+    service.outcome.legends_sides = ["home", "away"]
+    service.outcome.legends_policies = {"home": "legends_ev", "away": "legends_rl"}
+    service.outcome.policy_version = "legends-mixed-v1"
     client = TestClient(app)
     app.dependency_overrides[ServiceFactory] = lambda: FakeFactory(service=service)
     response = client.post(
@@ -170,6 +173,10 @@ def test_simulation_passes_rl_side_selection_to_service():
     assert response.status_code == 201
     assert service.legends_sides == ["home", "away"]
     assert service.legends_rl_sides == ["away"]
+    assert response.json()["simulation"]["legendsPolicies"] == {
+        "home": "legends_ev",
+        "away": "legends_rl",
+    }
     _teardown()
 
 

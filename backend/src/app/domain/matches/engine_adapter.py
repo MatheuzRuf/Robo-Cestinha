@@ -137,6 +137,7 @@ class MatchEngineAdapter:
             events=events,
             engine_version=engine.engine_version,
             legends_sides=engine.legends_sides,
+            legends_policies=engine.legends_policies,
             policy_version=engine.policy_version,
         )
 

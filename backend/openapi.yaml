@@ -786,6 +786,11 @@ components:
           items:
             type: string
             enum: [home, away]
+        legendsPolicies:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [legends_ev, legends_rl]
         policyVersion:
           type: string
           example: heuristic-v1

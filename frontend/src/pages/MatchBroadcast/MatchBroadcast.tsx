@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
+import { NbaImage } from '../../components/NbaImage';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { CommentaryAudioPlayer } from '../../services/commentaryAudioPlayer';
 import { CommentaryVoiceController } from '../../services/commentaryVoiceController';
 import { GameSoundEffects } from '../../services/gameSoundEffects';
@@ -14,7 +16,7 @@ import { getCommentaryMutedPreference, setCommentaryMutedPreference } from '../.
 import { getSfxMutedPreference, setSfxMutedPreference } from '../../lib/storage/sfxMutePreference';
 import { getCachedMatchCommentary, saveCachedMatchCommentary } from '../../lib/storage/commentaryCache';
 import type { PlayerState, Team } from '../../types/game';
-import type { SimulationResponse } from '../../types/matchBroadcast';
+import type { DecisionMode, SimulationResponse } from '../../types/matchBroadcast';
 import { useGameFrames } from './hooks/useGameFrames';
 import { normalizeShotTarget } from './hooks/ballFlight';
 import { oppositeHoopSide } from '../../config/court';
@@ -35,6 +37,7 @@ import { TrophyShowcase } from '../../components/TrophyShowcase';
 import { deriveMatchStats, deriveMatchTrophies } from '../MatchStats/stats';
 import { generateCommentaryBatch, type CommentaryFrameResult } from '../../services/commentaryService';
 import { buildMatchCommentarySnapshots, canEmitFallback, pickFallback } from './commentarySnapshot';
+import { resolveTeamDecisionModes } from './decisionModes';
 import styles from './MatchBroadcast.module.css';
 
 const DEFAULT_ITERATIONS_LIMIT = 1000;
@@ -73,6 +76,7 @@ export default function MatchBroadcast() {
   const bracketSessionHash = useBracketStore((state) => state.sessionHash);
   const bracketUserId = useBracketStore((state) => state.userId);
   const loadBracket = useBracketStore((state) => state.loadBracket);
+  const setLegendsMode = useBracketStore((state) => state.setLegendsMode);
   const bracketRoundNumber = useBracketStore((state) => {
     for (const round of state.bracket?.rounds ?? []) {
       if (round.matches.some((match) => match.match_id === matchId)) return round.round_number;
@@ -845,6 +849,16 @@ export default function MatchBroadcast() {
       : (currentSimulationFrame?.score ?? null);
 
   const matchStats = useMemo(() => (simulation ? deriveMatchStats(simulation) : null), [simulation]);
+  const teamDecisionModes = useMemo(
+    () =>
+      simulation
+        ? resolveTeamDecisionModes(simulation.simulation, legendsModes)
+        : {
+            home: legendsModes.home ?? ('heuristic' as const),
+            away: legendsModes.away ?? ('heuristic' as const),
+          },
+    [legendsModes, simulation],
+  );
   const matchTrophies = useMemo(
     () => (simulation && matchStats ? deriveMatchTrophies(simulation, matchStats) : []),
     [simulation, matchStats],
@@ -941,6 +955,61 @@ export default function MatchBroadcast() {
         <section className={styles.setupPanel} aria-labelledby="simulation-setup-title">
           <h1 id="simulation-setup-title">{t('match_broadcast.simulation.setup_title')}</h1>
           <p>{t('match_broadcast.simulation.legends_description')}</p>
+          <div className={styles.setupModes}>
+            {(
+              [
+                {
+                  side: 'home' as const,
+                  team: loadingHomeTeam,
+                  fallbackName: t('match_broadcast.simulation.home_side'),
+                },
+                {
+                  side: 'away' as const,
+                  team: loadingAwayTeam,
+                  fallbackName: t('match_broadcast.simulation.away_side'),
+                },
+              ] as const
+            ).map(({ side, team, fallbackName }) => {
+              const teamName = team?.name ?? fallbackName;
+              const selectedMode = teamDecisionModes[side];
+              return (
+                <div key={side} className={styles.setupModeItem}>
+                  <div className={styles.setupTeamInfo}>
+                    {team ? (
+                      <NbaImage
+                        kind="team"
+                        nbaId={team.nbaTeamId}
+                        alt={`${team.name} logo`}
+                        fallback={team.abbreviation}
+                        className={styles.setupTeamLogo}
+                      />
+                    ) : null}
+                    <span className={styles.setupTeamName}>{teamName}</span>
+                  </div>
+                  <SegmentedControl
+                    label={t('match_broadcast.decision_mode.aria_label', {
+                      team: teamName,
+                      mode: t(`match_broadcast.decision_mode.${selectedMode}`),
+                    })}
+                    hideLabel
+                    layout="inline"
+                    size="sm"
+                    options={[
+                      { value: 'heuristic', label: t('match_broadcast.decision_mode.heuristic') },
+                      { value: 'legends_ev', label: t('match_broadcast.decision_mode.legends_ev') },
+                      { value: 'legends_rl', label: t('match_broadcast.decision_mode.legends_rl') },
+                    ]}
+                    value={selectedMode}
+                    onChange={(value) => {
+                      if (sessionHash) {
+                        setLegendsMode(sessionHash, matchId, side, value as DecisionMode);
+                      }
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
           <Button variant="primary" onClick={() => void startSimulation()}>
             {t('match_broadcast.simulation.start')}
           </Button>
@@ -959,6 +1028,8 @@ export default function MatchBroadcast() {
             awayTeam={simulation.teams.away}
             homeScore={displayedScore?.home ?? 0}
             awayScore={displayedScore?.away ?? 0}
+            homeDecisionMode={teamDecisionModes.home}
+            awayDecisionMode={teamDecisionModes.away}
             possessionTeamId={currentSimulationFrame.possessionTeamId}
             frameNumber={playback.frameIndex + 1}
             speed={playback.speed}

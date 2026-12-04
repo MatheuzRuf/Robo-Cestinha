@@ -62,6 +62,7 @@ class MatchSimulationResult:
     events: list[dict[str, Any]] = field(default_factory=list)
     engine_version: str = ""
     legends_sides: list[str] = field(default_factory=list)
+    legends_policies: dict[str, str] = field(default_factory=dict)
     policy_version: str = "heuristic-v1"
 
 

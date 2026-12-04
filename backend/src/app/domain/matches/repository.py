@@ -150,6 +150,8 @@ class MatchRepository(BaseRepository):
         simulation.overtime_iterations = result.overtime_iterations
         simulation.termination_reason = result.termination_reason
         simulation.engine_version = result.engine_version
+        simulation.legends_sides = result.legends_sides
+        simulation.legends_policies = result.legends_policies
         simulation.policy_version = result.policy_version
         simulation.completed_at = datetime.now(UTC)
 
