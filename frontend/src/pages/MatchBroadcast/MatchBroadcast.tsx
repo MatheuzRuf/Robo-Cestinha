@@ -6,7 +6,7 @@ import { CommentaryVoiceController } from '../../services/commentaryVoiceControl
 import { GameSoundEffects } from '../../services/gameSoundEffects';
 import { simulationService } from '../../services/simulationService';
 import { interleaveFallbackFrames } from './commentaryFrameSampling.ts';
-import { useBracketStore } from '../../stores/bracketStore';
+import { getLegendsPolicies, useBracketStore } from '../../stores/bracketStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useTranslation } from '../../lib/i18n/i18n';
 import { getMatchPlaybackProgress, saveMatchPlaybackProgress } from '../../lib/storage/matchPlaybackProgress';
@@ -38,7 +38,9 @@ import { buildMatchCommentarySnapshots, canEmitFallback, pickFallback } from './
 import styles from './MatchBroadcast.module.css';
 
 const DEFAULT_ITERATIONS_LIMIT = 1000;
-const NO_LEGENDS_SIDES: ('home' | 'away')[] = [];
+const NO_LEGENDS_MODES: Partial<
+  Record<'home' | 'away', 'heuristic' | 'legends_ev' | 'legends_rl'>
+> = {};
 
 // Effects that must only fire when the ball physically reaches the rim: an
 // intercepted or scored basket is tied to the start of the *following* frame.
@@ -61,9 +63,12 @@ export default function MatchBroadcast() {
   const sessionHash = activeSession?.sessionHash ?? null;
   const userId = activeSession?.userId ?? null;
   const requestKey = `${sessionHash ?? ''}:${userId ?? ''}:${matchId}`;
-  const legendsSides = useBracketStore((state) =>
-    sessionHash ? (state.legendsSidesBySessionHash[sessionHash]?.[matchId] ?? NO_LEGENDS_SIDES) : NO_LEGENDS_SIDES,
+  const legendsModes = useBracketStore((state) =>
+    sessionHash
+      ? (state.legendsModesBySessionHash[sessionHash]?.[matchId] ?? NO_LEGENDS_MODES)
+      : NO_LEGENDS_MODES,
   );
+  const legendsPolicies = useMemo(() => getLegendsPolicies(legendsModes), [legendsModes]);
   const bracketStatus = useBracketStore((state) => state.status);
   const bracketSessionHash = useBracketStore((state) => state.sessionHash);
   const bracketUserId = useBracketStore((state) => state.userId);
@@ -388,7 +393,7 @@ export default function MatchBroadcast() {
         matchId,
         sessionHash,
         iterations: DEFAULT_ITERATIONS_LIMIT,
-        legendsSides,
+        legendsPolicies,
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
@@ -417,7 +422,7 @@ export default function MatchBroadcast() {
         setIsPending(false);
       }
     }
-  }, [legendsSides, matchId, prepareCommentary, requestKey, sessionHash, userId]);
+  }, [legendsPolicies, matchId, prepareCommentary, requestKey, sessionHash, userId]);
 
   const isLoading = isPending || loadedRequestKey !== requestKey;
   const courtFrames = useMemo(() => {

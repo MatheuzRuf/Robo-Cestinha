@@ -4,7 +4,7 @@ import { TrophyShowcase } from '../../components/TrophyShowcase';
 import { useTranslation } from '../../lib/i18n/i18n';
 import { getMatchPlaybackProgress } from '../../lib/storage/matchPlaybackProgress';
 import { simulationService } from '../../services/simulationService';
-import { useBracketStore } from '../../stores/bracketStore';
+import { getLegendsPolicies, useBracketStore } from '../../stores/bracketStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import type { SimulationResponse } from '../../types/matchBroadcast';
 import { VictoryOverlay } from '../MatchBroadcast/components/VictoryOverlay/VictoryOverlay';
@@ -21,7 +21,9 @@ import styles from './BracketTree.module.css';
 const DEFAULT_ITERATIONS_LIMIT = 1000;
 const roundTitleKeys = ['quarterfinals', 'semifinals', 'final'] as const;
 const matchLabels = ['QF', 'SF', 'F'] as const;
-const NO_LEGENDS_SIDES: ('home' | 'away')[] = [];
+const NO_LEGENDS_MODES: Partial<
+  Record<'home' | 'away', 'heuristic' | 'legends_ev' | 'legends_rl'>
+> = {};
 
 interface TournamentResult {
   stats: TournamentStats;
@@ -40,8 +42,8 @@ export default function BracketTree() {
   const loadBracket = useBracketStore((state) => state.loadBracket);
   const generateBracket = useBracketStore((state) => state.generateBracket);
   const resetBracket = useBracketStore((state) => state.reset);
-  const legendsSidesBySessionHash = useBracketStore((state) => state.legendsSidesBySessionHash);
-  const toggleLegendsSide = useBracketStore((state) => state.toggleLegendsSide);
+  const legendsModesBySessionHash = useBracketStore((state) => state.legendsModesBySessionHash);
+  const cycleLegendsMode = useBracketStore((state) => state.cycleLegendsMode);
   const [simulatingMatchIds, setSimulatingMatchIds] = useState<Set<string>>(() => new Set());
   const [simulateError, setSimulateError] = useState<string | null>(null);
   const [tournamentResult, setTournamentResult] = useState<TournamentResult | null>(null);
@@ -128,7 +130,11 @@ export default function BracketTree() {
   }, [activeSession, completedTournamentMatch, showTournamentResult, status]);
 
   const handleQuickSimulate = useCallback(
-    async (matchId: string, roundNumber: number, legendsSides: readonly ('home' | 'away')[]) => {
+    async (
+      matchId: string,
+      roundNumber: number,
+      legendsPolicies: ReturnType<typeof getLegendsPolicies>,
+    ) => {
       if (!activeSession) return;
       setSimulateError(null);
       setSimulatingMatchIds((current) => new Set(current).add(matchId));
@@ -138,7 +144,7 @@ export default function BracketTree() {
           matchId,
           sessionHash: activeSession.sessionHash,
           iterations: DEFAULT_ITERATIONS_LIMIT,
-          legendsSides: [...legendsSides],
+          legendsPolicies,
         });
         tournamentResultLookupRef.current = `${activeSession.sessionHash}:${matchId}`;
         await loadBracket({ sessionHash: activeSession.sessionHash, userId: activeSession.userId });
@@ -180,10 +186,11 @@ export default function BracketTree() {
   const rounds = bracket?.rounds.map((round) => ({
     title: t(`bracket_tree.rounds.${roundTitleKeys[round.round_number] ?? 'final'}`),
     matches: round.matches.map((match) => {
-      const sides =
+      const modes =
         activeSession && match.match_id
-          ? (legendsSidesBySessionHash[activeSession.sessionHash]?.[match.match_id] ?? NO_LEGENDS_SIDES)
-          : NO_LEGENDS_SIDES;
+          ? (legendsModesBySessionHash[activeSession.sessionHash]?.[match.match_id] ?? NO_LEGENDS_MODES)
+          : NO_LEGENDS_MODES;
+      const policies = getLegendsPolicies(modes);
       return {
         matchNumber: `${matchLabels[round.round_number] ?? 'R'}-${match.slot + 1}`,
         matchId: match.match_id,
@@ -209,16 +216,16 @@ export default function BracketTree() {
         homeScore: match.home_score ?? null,
         awayScore: match.away_score ?? null,
         teams: [match.home_team, match.away_team] as const,
-        legendsSides: sides,
+        legendsModes: modes,
         isSimulating: Boolean(match.match_id && simulatingMatchIds.has(match.match_id)),
-        onToggleLegends: (side: 'home' | 'away') => {
+        onCycleLegendsMode: (side: 'home' | 'away') => {
           if (activeSession && match.match_id) {
-            toggleLegendsSide(activeSession.sessionHash, match.match_id, side);
+            cycleLegendsMode(activeSession.sessionHash, match.match_id, side);
           }
         },
         onQuickSimulate: () => {
           if (match.match_id) {
-            void handleQuickSimulate(match.match_id, round.round_number, sides);
+            void handleQuickSimulate(match.match_id, round.round_number, policies);
           }
         },
       };

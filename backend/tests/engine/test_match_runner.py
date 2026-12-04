@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 from app.data_ingestion.schemas import Player, PlayerAttributes, Team, TeamStats
 from app.engine.entities import LiveTeam
+from app.engine.grid import CourtPosition
 from app.engine.match_runner import MatchRunner
 from app.engine.policies import LegendsPolicy
 
@@ -47,7 +48,12 @@ def _team(team_id, roster):
     )
 
 
-def _make_runner(seed=7, legends_sides=None):
+def _make_runner(
+    seed=7,
+    legends_sides=None,
+    legends_policy=None,
+    legends_rl_sides=None,
+):
     home_roster = [f"h{i}" for i in range(5)]
     away_roster = [f"a{i}" for i in range(5)]
     home = _team("home", home_roster)
@@ -57,7 +63,14 @@ def _make_runner(seed=7, legends_sides=None):
     ]
     home_team = LiveTeam.from_team_and_players(home, players)
     away_team = LiveTeam.from_team_and_players(away, players)
-    return MatchRunner(home_team, away_team, seed=seed, legends_sides=legends_sides)
+    return MatchRunner(
+        home_team,
+        away_team,
+        seed=seed,
+        legends_sides=legends_sides,
+        legends_policy=legends_policy,
+        legends_rl_sides=legends_rl_sides,
+    )
 
 
 def test_frame_count_is_initial_plus_one_per_transition():
@@ -200,11 +213,47 @@ def test_legends_policy_controls_both_selected_sides():
     assert runner.fsm._decide_action(runner.state) is legends_decision
 
 
+def test_legends_ev_does_not_shoot_from_backcourt_outside_exceptions():
+    runner = _make_runner(seed=11, legends_sides=["home"])
+    handler = runner.state.attacking_team.get_player(runner.state.active_handler_id)
+    handler.court_pos = CourtPosition(6, 3)
+    runner.state.clock.quarter = 1
+    runner.state.clock.game_clock_remaining = 720.0
+    runner.state.clock.shot_clock_remaining = 24.0
+
+    decision = LegendsPolicy().decide(runner.state, random.Random(3))
+
+    assert decision.action_type != "SHOOT"
+
+
+def test_match_can_use_ev_and_rl_for_different_sides():
+    rl_policy = Mock()
+    runner = _make_runner(
+        seed=11,
+        legends_sides=["home", "away"],
+        legends_policy=rl_policy,
+        legends_rl_sides=["away"],
+    )
+    ev_decision = object()
+    rl_decision = object()
+    runner.fsm.legends_policy.decide = Mock(return_value=ev_decision)
+    rl_policy.decide.return_value = rl_decision
+
+    assert runner.policy_version == "legends-mixed-v1"
+    assert runner.fsm._decide_action(runner.state) is ev_decision
+
+    runner.state.possession_team_id = "away"
+    runner.state.active_handler_id = "a0"
+    assert runner.fsm._decide_action(runner.state) is rl_decision
+
+
 def test_legends_policy_passes_to_teammate_with_higher_expected_shot_value():
     runner = _make_runner(seed=11, legends_sides=["home"])
     runner.state.active_handler_id = "h0"
     handler = runner.state.home_team.get_player("h0")
     receiver = runner.state.home_team.get_player("h1")
+    handler.court_pos = CourtPosition(11, 3)
+    receiver.court_pos = CourtPosition(13, 3)
     handler.attributes = handler.attributes.model_copy(
         update={"two_pt_pct": 0.3, "three_pt_pct": 0.3}
     )

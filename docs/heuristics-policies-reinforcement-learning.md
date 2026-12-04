@@ -766,6 +766,10 @@ If there is a tie:
 rng.choice(best_decisions)
 ```
 
+Shot probability also accounts for distance: beyond the three-point arc, it is
+multiplied by a quadratic range factor, floored at `0.08`. This penalizes deep
+heaves in both the expected-value comparison and shot resolution.
+
 ## Difference from the Baseline
 
 | Aspect | HeuristicPolicy | LegendsPolicy |
@@ -1145,19 +1149,23 @@ The mask prevents:
 
 - passes to nonexistent players;
 - movements outside the court;
+- shots from the backcourt, unless it is clutch time (last five minutes of the
+  fourth quarter or overtime, regardless of score), the game clock has at most
+  ten seconds remaining, or the shot clock has at most two seconds remaining;
 - actions that do not correspond to the current state.
 
 `MaskablePPO` applies the mask before calculating the probability distribution.
 
 ### Mask Example
 
-Suppose there are four teammates on the court, but only two legal movement directions. Because the code always keeps shooting active, the mask could be:
+Suppose there are four teammates on the court and the handler is in the
+frontcourt, but only two movement directions are legal. The mask could be:
 
 ```python
 import numpy as np
 
 mask = np.zeros(13, dtype=np.bool_)
-mask[0] = True
+mask[0] = True  # shooting is allowed in the frontcourt
 
 # Two teammates can receive the pass
 mask[1:3] = True
@@ -1191,7 +1199,10 @@ print(legal_actions)
 # ["SHOOT", "PASS_1", "PASS_2", "MOVE_N", "MOVE_E"]
 ```
 
-In the real code, the vector is produced by `action_mask(state)` in `rl_features.py`.
+From the backcourt, shooting is masked unless the game is in clutch time, the
+game clock has at most ten seconds remaining, or the shot clock has at most two
+seconds remaining. In the real code, the vector is produced by
+`action_mask(state)` in `rl_features.py`.
 
 ---
 
@@ -2116,26 +2127,15 @@ This does not prove superiority against real NBA games.
 
 # 20. Match Inference
 
-### Without `LEGENDS_MODEL_PATH`
+Legends EV and Legends RL can be selected independently for either team. The
+bracket button cycles through heuristic, EV, and RL. The configured
+`LEGENDS_MODEL_PATH` is used when provided; otherwise the backend looks for
+`backend/models/legends-ppo.zip`. If the ZIP is absent, an RL selection silently
+falls back to Legends EV.
 
-Uses:
+When the ZIP is available, the adapter:
 
-```text
-LegendsPolicy
-```
-
-### With `LEGENDS_MODEL_PATH`
-
-Uses:
-
-```text
-TrainedLegendsPolicy
-```
-
-The adapter:
-
-1. checks whether the file exists;
-2. loads the `MaskablePPO` model;
+1. loads the `MaskablePPO` model;
 3. generates the observation and mask;
 4. calls the model in deterministic mode;
 5. translates the action into `ActionDecision` format.

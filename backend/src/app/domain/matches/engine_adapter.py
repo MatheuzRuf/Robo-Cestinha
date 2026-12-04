@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Literal
 
 from app.data_ingestion.schemas import Player as EnginePlayer
@@ -41,6 +42,7 @@ class MatchEngineAdapter:
         iterations: int,
         seed: int,
         legends_sides: list[Literal["home", "away"]] | None = None,
+        legends_rl_sides: list[Literal["home", "away"]] | None = None,
     ) -> EngineSimulationResult:
         """Build the engine teams and run a bounded simulation.
 
@@ -49,6 +51,7 @@ class MatchEngineAdapter:
             iterations: Maximum number of normal-play transitions.
             seed: Random seed recorded on the reserved simulation.
             legends_sides: Match sides controlled by the Legends policy.
+            legends_rl_sides: Legends sides requested to use the trained model.
 
         Returns:
             The engine result using catalog ids and grid coordinates.
@@ -60,17 +63,26 @@ class MatchEngineAdapter:
         ]
         home_live = LiveTeam.from_team_and_players(home, players)
         away_live = LiveTeam.from_team_and_players(away, players)
+        selected_sides = legends_sides or []
+        selected_rl_sides = legends_rl_sides or []
+        has_model = bool(
+            selected_rl_sides
+            and self._legends_model_path
+            and Path(self._legends_model_path).is_file()
+        )
         legends_policy = (
             load_trained_legends_policy(self._legends_model_path)
-            if legends_sides and self._legends_model_path is not None
+            if has_model and self._legends_model_path is not None
             else None
         )
+        effective_rl_sides = selected_rl_sides if legends_policy is not None else []
         runner = MatchRunner(
             home_live,
             away_live,
             seed=seed,
-            legends_sides=legends_sides,
+            legends_sides=selected_sides,
             legends_policy=legends_policy,
+            legends_rl_sides=effective_rl_sides,
         )
         return runner.run_simulation(iterations)
 

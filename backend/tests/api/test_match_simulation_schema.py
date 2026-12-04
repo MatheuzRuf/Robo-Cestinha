@@ -108,9 +108,30 @@ def test_request_accepts_both_legends_sides():
     assert request.legendsSides == ["home", "away"]
 
 
+def test_request_accepts_per_side_legends_policies():
+    request = SimulateMatchRequest(
+        sessionHash="RC-X",
+        iterations=1,
+        legendsPolicies={"home": "legends_ev", "away": "legends_rl"},
+    )
+    assert request.legendsPolicies == {
+        "home": "legends_ev",
+        "away": "legends_rl",
+    }
+
+
 def test_request_rejects_invalid_legends_side():
     with pytest.raises(ValidationError):
         SimulateMatchRequest(sessionHash="RC-X", iterations=1, legendsSides=["both"])
+
+
+def test_request_rejects_invalid_legends_policy():
+    with pytest.raises(ValidationError):
+        SimulateMatchRequest(
+            sessionHash="RC-X",
+            iterations=1,
+            legendsPolicies={"home": "unknown"},
+        )
 
 
 def test_request_rejects_duplicate_legends_sides():

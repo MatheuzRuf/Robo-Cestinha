@@ -1,8 +1,12 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 from app.core.secrets import secrets
 
 _DEFAULT_MAX_SIMULATION_ITERATIONS = 1000
+_DEFAULT_LEGENDS_MODEL_PATH = (
+    Path(__file__).resolve().parents[3] / "models" / "legends-ppo.zip"
+)
 
 
 @dataclass(frozen=True)
@@ -29,7 +33,10 @@ def load_settings() -> Settings:
                 _DEFAULT_MAX_SIMULATION_ITERATIONS,
             )
         ),
-        legends_model_path=secrets.get("LEGENDS_MODEL_PATH", "") or None,
+        legends_model_path=secrets.get(
+            "LEGENDS_MODEL_PATH", str(_DEFAULT_LEGENDS_MODEL_PATH)
+        )
+        or str(_DEFAULT_LEGENDS_MODEL_PATH),
     )
 
 

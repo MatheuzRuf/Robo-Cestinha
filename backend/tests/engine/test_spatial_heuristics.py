@@ -33,10 +33,12 @@ from app.engine.grid import (
 )
 from app.engine.heuristics import (
     decide_handler_action,
+    expected_shot_points,
     resolve_move_outcome,
     resolve_pass_outcome,
     resolve_rebound,
     resolve_shot,
+    shot_make_probability,
 )
 from app.engine.match_runner import MatchRunner
 
@@ -409,6 +411,40 @@ def test_deep_heaves_have_low_make_rate():
         resolve_shot(shooter, True, state, random.Random(s))[0] for s in range(500)
     )
     assert made / 500.0 < 0.12
+
+
+def test_expected_shot_points_decrease_quadratically_with_deep_range():
+    home, away = _make_teams(
+        off_attrs=_attributes(three_pt_pct=0.4, two_pt_pct=0.55)
+    )
+    state = _state(home, away)
+    shooter = _handler(home)
+
+    shooter.court_pos = CourtPosition(9, 3)
+    normal_three_expected_points = expected_shot_points(shooter, state)
+    shooter.court_pos = CourtPosition(8, 3)
+    deep_three_expected_points = expected_shot_points(shooter, state)
+
+    assert deep_three_expected_points < normal_three_expected_points
+
+
+def test_clutch_shot_bonus_applies_regardless_of_score_difference():
+    home, away = _make_teams(
+        off_attrs=_attributes(two_pt_pct=0.5, clutch_factor=0.9)
+    )
+    state = _state(home, away)
+    state.clock.quarter = 4
+    state.clock.game_clock_remaining = 300.0
+    home.score = 120
+    away.score = 40
+    shooter = _handler(home)
+
+    clutch_probability = shot_make_probability(shooter, False, state, dist_ft=10.0)
+
+    state.clock.game_clock_remaining = 300.1
+    non_clutch_probability = shot_make_probability(shooter, False, state, dist_ft=10.0)
+
+    assert clutch_probability > non_clutch_probability
 
 
 def test_is_three_pointer_matches_rendered_arc_including_corners():

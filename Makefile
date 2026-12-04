@@ -40,3 +40,10 @@ report:
 
 report-clean:
 	cd $(REPORT_DIR) && $(LATEXMK) -C
+
+train-rl:
+	PYTHONPATH=backend/src uv run --extra rl python backend/scripts/train_legends_rl.py \
+	--timesteps 200000 \
+	--eval-runs 30 \
+	--eval-iterations 400 \
+	--output backend/models/legends-ppo

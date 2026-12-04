@@ -1,4 +1,5 @@
 import { MatchCard } from '../MatchCard/MatchCard';
+import type { LegendsMode } from '../../../../stores/bracketStore';
 import type { MatchPlaybackContext, MatchPlaybackProgress } from '../../../../lib/storage/matchPlaybackProgress';
 import styles from './RoundColumn.module.css';
 
@@ -12,9 +13,9 @@ export interface RoundMatch {
   playbackProgress: MatchPlaybackProgress | null;
   homeScore: number | null;
   awayScore: number | null;
-  legendsSides: readonly ('home' | 'away')[];
+  legendsModes: Partial<Record<'home' | 'away', LegendsMode>>;
   isSimulating: boolean;
-  onToggleLegends: (side: 'home' | 'away') => void;
+  onCycleLegendsMode: (side: 'home' | 'away') => void;
   onQuickSimulate: () => void;
   teams: readonly [
     { id: string; name: string; abbreviation?: string | null; nba_team_id?: number | null } | null,

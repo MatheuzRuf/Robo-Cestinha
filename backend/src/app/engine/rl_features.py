@@ -6,7 +6,7 @@ import numpy as np
 
 from app.engine.entities import GameState
 from app.engine.grid import GRID_HEIGHT, GRID_WIDTH, Direction
-from app.engine.heuristics import legal_move_directions
+from app.engine.heuristics import can_shoot_from_position, legal_move_directions
 from app.engine.policies import ActionDecision
 
 PASS_ACTION_START = 1
@@ -27,9 +27,10 @@ MOVE_DIRECTIONS = (
 def action_mask(state: GameState) -> np.ndarray:
     """Return valid action ids for the current ball handler."""
     mask = np.zeros(ACTION_COUNT, dtype=np.bool_)
-    mask[0] = True
 
     handler = state.attacking_team.get_player(state.active_handler_id)
+    mask[0] = can_shoot_from_position(state, handler.court_pos)
+
     teammates = [
         player
         for player in state.attacking_team.get_on_court_players()

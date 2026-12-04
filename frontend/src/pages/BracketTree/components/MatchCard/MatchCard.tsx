@@ -8,6 +8,7 @@ import {
   type MatchPlaybackContext,
   type MatchPlaybackProgress,
 } from '../../../../lib/storage/matchPlaybackProgress';
+import type { LegendsMode } from '../../../../stores/bracketStore';
 import styles from './MatchCard.module.css';
 
 interface MatchTeam {
@@ -28,9 +29,9 @@ interface MatchCardProps {
   homeScore: number | null;
   awayScore: number | null;
   teams: readonly [MatchTeam | null, MatchTeam | null];
-  legendsSides: readonly ('home' | 'away')[];
+  legendsModes: Partial<Record<'home' | 'away', LegendsMode>>;
   isSimulating: boolean;
-  onToggleLegends: (side: 'home' | 'away') => void;
+  onCycleLegendsMode: (side: 'home' | 'away') => void;
   onQuickSimulate: () => void;
   tbdLabel: string;
 }
@@ -46,9 +47,9 @@ export function MatchCard({
   homeScore,
   awayScore,
   teams,
-  legendsSides,
+  legendsModes,
   isSimulating,
-  onToggleLegends,
+  onCycleLegendsMode,
   onQuickSimulate,
   tbdLabel,
 }: MatchCardProps) {
@@ -105,7 +106,8 @@ export function MatchCard({
           const isLoser = Boolean(isFinished && team && winnerTeamId && team.id !== winnerTeamId);
           const score = scores[index];
           const side = index === 0 ? 'home' : 'away';
-          const isLegends = legendsSides.includes(side);
+          const legendsMode = legendsModes[side] ?? 'heuristic';
+          const isLegends = legendsMode !== 'heuristic';
 
           return (
             <div
@@ -137,12 +139,21 @@ export function MatchCard({
                     className={`${styles.legendsButton} ${isLegends ? styles.legendsButtonActive : ''}`}
                     aria-pressed={isLegends}
                     disabled={isSimulating}
-                    aria-label={t(isLegends ? 'bracket_tree.legends.disable_for' : 'bracket_tree.legends.enable_for', {
-                      team: team.name,
-                    })}
-                    onClick={() => onToggleLegends(side)}
+                    aria-label={t(
+                      legendsMode === 'heuristic'
+                        ? 'bracket_tree.legends.enable_ev_for'
+                        : legendsMode === 'legends_ev'
+                          ? 'bracket_tree.legends.switch_to_rl_for'
+                          : 'bracket_tree.legends.disable_for',
+                      { team: team.name },
+                    )}
+                    onClick={() => onCycleLegendsMode(side)}
                   >
-                    {t('bracket_tree.legends.label')}
+                    {t(
+                      legendsMode === 'heuristic'
+                        ? 'bracket_tree.legends.label'
+                        : `bracket_tree.legends.${legendsMode}_label`,
+                    )}
                   </button>
                 ) : null}
                 {score != null ? (
