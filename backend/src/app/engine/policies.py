@@ -14,6 +14,7 @@ from app.engine.grid import (
     Direction,
 )
 from app.engine.heuristics import (
+    can_shoot_from_position,
     decide_handler_action,
     decide_move_direction,
     estimate_move_strip_probability,
@@ -83,9 +84,11 @@ class LegendsPolicy:
         ):
             return ActionDecision("SHOOT")
 
-        candidates: list[tuple[float, ActionDecision]] = [
-            (expected_shot_points(handler, state), ActionDecision("SHOOT"))
-        ]
+        candidates: list[tuple[float, ActionDecision]] = []
+        if can_shoot_from_position(state, handler.court_pos):
+            candidates.append(
+                (expected_shot_points(handler, state), ActionDecision("SHOOT"))
+            )
 
         teammates = [
             player

@@ -16,16 +16,16 @@
   },
   "evaluation": {
     "heuristic": {
-      "mean_score_difference": 1.2,
-      "win_rate": 0.5
+      "mean_score_difference": -0.16666666666666666,
+      "win_rate": 0.4666666666666667
     },
     "legends_ev": {
-      "mean_score_difference": 18.966666666666665,
-      "win_rate": 0.8666666666666667
+      "mean_score_difference": 5.566666666666666,
+      "win_rate": 0.6666666666666666
     },
     "legends_ppo": {
-      "mean_score_difference": 23.066666666666666,
-      "win_rate": 0.8666666666666667
+      "mean_score_difference": 13.633333333333333,
+      "win_rate": 0.9666666666666667
     }
   }
 }

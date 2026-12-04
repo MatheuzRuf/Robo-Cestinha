@@ -68,11 +68,20 @@ class LegendsPossessionEnv(gym.Env[np.ndarray, np.int64]):
         transitions = 0
         while (
             self._runner.state.possession_team_id != self._controlled_team_id
-            and transitions < self._max_transitions_per_step
+            or self._runner.state.pending_kickoff
+            or self._runner.state.awaiting_inbound
+        ) and (
+            transitions < self._max_transitions_per_step
+            or self._runner.state.pending_kickoff
+            or self._runner.state.awaiting_inbound
         ):
             self._resolve_baseline_transition()
             transitions += 1
-        if self._runner.state.possession_team_id != self._controlled_team_id:
+        if (
+            self._runner.state.possession_team_id != self._controlled_team_id
+            or self._runner.state.pending_kickoff
+            or self._runner.state.awaiting_inbound
+        ):
             raise RuntimeError("Could not reach the controlled team's first possession")
 
         return observation_for_state(self._runner.state), {
@@ -99,9 +108,15 @@ class LegendsPossessionEnv(gym.Env[np.ndarray, np.int64]):
         self._resolve_transition(decision)
         transitions = 1
 
+        state = self._runner.state
         while (
-            self._runner.state.possession_team_id != self._controlled_team_id
-            and transitions < self._max_transitions_per_step
+            state.possession_team_id != self._controlled_team_id
+            or state.pending_kickoff
+            or state.awaiting_inbound
+        ) and (
+            transitions < self._max_transitions_per_step
+            or state.pending_kickoff
+            or state.awaiting_inbound
         ):
             self._resolve_baseline_transition()
             transitions += 1

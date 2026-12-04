@@ -9,10 +9,15 @@ from __future__ import annotations
 
 import random
 
-from app.engine.clock import DESPERATION_CLOCK_THRESHOLD_SECONDS, is_clutch_time
+from app.engine.clock import (
+    BACKCOURT_SHOT_FINAL_GAME_SECONDS,
+    DESPERATION_CLOCK_THRESHOLD_SECONDS,
+    is_clutch_time,
+)
 from app.engine.entities import GameState, LivePlayer, LiveTeam
 from app.engine.grid import (
     DIRECTION_VECTORS,
+    GRID_WIDTH,
     MAX_NORMAL_SHOT_RANGE_FT,
     ON_BALL_STEAL_MAX_DIST,
     PASS_DIRECT_BLOCK_DIST,
@@ -26,6 +31,26 @@ from app.engine.grid import (
     is_three_pointer,
     point_to_segment_projection,
 )
+
+
+def can_shoot_from_position(state: GameState, position: CourtPosition) -> bool:
+    """Check whether a shot is allowed from a position under current clock rules."""
+    is_attacking_home = state.is_attacking_team_home()
+    midcourt_x = GRID_WIDTH // 2
+    is_in_backcourt = (
+        position.x < midcourt_x if is_attacking_home else position.x > midcourt_x
+    )
+    if not is_in_backcourt:
+        return True
+
+    return (
+        state.clock.shot_clock_remaining <= DESPERATION_CLOCK_THRESHOLD_SECONDS
+        or state.clock.game_clock_remaining <= BACKCOURT_SHOT_FINAL_GAME_SECONDS
+        or is_clutch_time(
+            state.clock.quarter,
+            state.clock.game_clock_remaining,
+        )
+    )
 
 
 def decide_handler_action(state: GameState, rng: random.Random) -> str:

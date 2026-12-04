@@ -213,6 +213,19 @@ def test_legends_policy_controls_both_selected_sides():
     assert runner.fsm._decide_action(runner.state) is legends_decision
 
 
+def test_legends_ev_does_not_shoot_from_backcourt_outside_exceptions():
+    runner = _make_runner(seed=11, legends_sides=["home"])
+    handler = runner.state.attacking_team.get_player(runner.state.active_handler_id)
+    handler.court_pos = CourtPosition(6, 3)
+    runner.state.clock.quarter = 1
+    runner.state.clock.game_clock_remaining = 720.0
+    runner.state.clock.shot_clock_remaining = 24.0
+
+    decision = LegendsPolicy().decide(runner.state, random.Random(3))
+
+    assert decision.action_type != "SHOOT"
+
+
 def test_match_can_use_ev_and_rl_for_different_sides():
     rl_policy = Mock()
     runner = _make_runner(
