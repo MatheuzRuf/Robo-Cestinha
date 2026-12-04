@@ -1,6 +1,6 @@
 \documentclass[11pt,a4paper]{article}
 
-\usepackage[margin=2cm]{geometry}
+\usepackage[margin=1.9cm]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage[brazilian]{babel}
@@ -29,15 +29,16 @@
 \setlength{\parindent}{1.2em}
 \setlength{\parskip}{2pt}
 \setlength{\tabcolsep}{5pt}
-\renewcommand{\arraystretch}{1.12}
+\renewcommand{\arraystretch}{1.1}
 \setlength{\emergencystretch}{2em}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
 \raggedbottom
 \setlist{nosep,leftmargin=1.4em,topsep=3pt}
 
 \titleformat{\section}{\large\bfseries\color{ink}}{\thesection}{0.6em}{}
-\titlespacing*{\section}{0pt}{11pt}{4pt}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
 \titleformat{\subsection}{\normalsize\bfseries\color{ink}}{\thesubsection}{0.5em}{}
-\titlespacing*{\subsection}{0pt}{7pt}{3pt}
+\titlespacing*{\subsection}{0pt}{6pt}{2.5pt}
 
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
@@ -65,31 +66,31 @@
 
 \section{Introdução}
 
-Nós desenvolvemos o Robô Cestinha Simulator para organizar torneios de basquete entre participantes. Cada pessoa entra em uma sessão, escolhe uma equipe e acompanha as partidas até a final. A tela \emph{Team Locker} permite que cada participante reserve uma equipe.
+O Robô Cestinha Simulator é uma aplicação web desenvolvida para a disciplina MC857 com o objetivo de organizar torneios eliminatórios de basquete entre participantes. Quem cria uma sessão recebe um código compartilhável para convidar outras pessoas; cada participante escolhe uma equipe na tela \emph{Team Locker} e acompanha a chave de oito times até a final.
 
-Cada partida é simulada no servidor. O resultado e os dados de cada \emph{frame} são guardados para reprodução e cálculo de estatísticas. Um frame é o retrato da quadra em cada transição, com as posições dos dez jogadores, da bola, a posse e o placar.
+Em vez de calcular jogadas no navegador, toda partida é simulada uma única vez no servidor e salva no banco de dados. A simulação gera uma lista ordenada de eventos e uma sequência de \emph{frames}: cada frame retrata a quadra após uma transição, contendo a posição dos dez jogadores e da bola, a posse e o placar. Guardar esse histórico permite que qualquer pessoa reveja o jogo em uma animação 2D, com comentários e áudio sincronizados, e alimenta a tela de estatísticas pós-partida.
 
-Nosso catálogo processado contém dados da temporada 2025--26: estatísticas consultadas na NBA e posições complementadas com Basketball-Reference. A pipeline usa a biblioteca \code{nba\_api} para buscar as estatísticas da NBA. \cite{nbaapi} As posições clássicas dos jogadores vêm do Basketball-Reference. \cite{basketballreference}
+Os atributos que orientam o comportamento dos atletas vêm de dados reais da temporada 2025--26 da NBA, coletados offline por meio da biblioteca \code{nba\_api} \cite{nbaapi} e complementados com as posições clássicas (PG, SG, SF, PF e C) obtidas do Basketball-Reference \cite{basketballreference}. Ao longo deste documento apresentamos a arquitetura da aplicação, o fluxo de uso, a preparação do catálogo e do banco, o funcionamento da engine e das políticas de decisão, os recursos de reprodução e estatísticas, a avaliação experimental das políticas e as instruções para executar o projeto.
 
 \section{Visão geral e arquitetura}
 
-O frontend em React se comunica com uma API em FastAPI. A API chama a engine e guarda os dados no PostgreSQL. As fontes externas alimentam o catálogo preparado, que fica fora do fluxo de uma partida.
+A aplicação segue uma arquitetura cliente-servidor dividida em quatro blocos principais, ilustrados na Figura~\ref{fig:overview}. O frontend em React conversa via HTTP com uma API em FastAPI, que coordena as regras de negócio, aciona a engine de simulação e grava tudo no PostgreSQL. A coleta de estatísticas externas ocorre fora do fluxo das partidas: uma pipeline offline gera arquivos processados que populam o banco na etapa de inicialização, evitando dependência de APIs de terceiros durante um torneio.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
   node distance=8mm,
-  general/.style={reportbox,text width=2.45cm,minimum height=12mm},
+  general/.style={reportbox,text width=2.45cm,minimum height=11mm},
   flow/.style={reportarrow,thick}
 ]
-  \node[general] (front) at (0,1.1) {\textbf{Frontend}\\React};
-  \node[general] (api) at (3.2,1.1) {\textbf{API}\\FastAPI};
-  \node[general] (engine) at (6.4,1.1) {\textbf{Engine}\\simulação};
-  \node[general] (db) at (9.6,1.1) {\textbf{Banco}\\PostgreSQL};
-  \node[general] (sources) at (6.4,-1.0) {\textbf{Fontes de dados}\\NBA e Basketball-Reference};
-  \draw[flow] (front) -- node[above,font=\tiny]{HTTP} (api);
+  \node[general] (front) at (0,1.0) {\textbf{Frontend}\\React};
+  \node[general] (api) at (3.9,1.0) {\textbf{API}\\FastAPI};
+  \node[general] (engine) at (7.5,1.0) {\textbf{Engine}\\simulação};
+  \node[general] (db) at (11.1,1.0) {\textbf{Banco}\\PostgreSQL};
+  \node[general] (sources) at (7.5,-0.95) {\textbf{Fontes de dados}\\NBA e Basketball-Reference};
+  \draw[flow] (front) -- node[above=2pt,font=\tiny]{HTTP} (api);
   \draw[flow] (api) -- (engine);
-  \draw[flow] (api.south east) to[out=-25,in=205] (db.south west);
+  \draw[flow] (api.south east) to[out=-22,in=202] (db.south west);
   \draw[reportdash] (sources.east) to[out=0,in=-90] node[right,font=\tiny]{catálogo} (db.south);
 \end{tikzpicture}
 \caption{Componentes principais e fluxo de dados do simulador.}
@@ -98,49 +99,53 @@ O frontend em React se comunica com uma API em FastAPI. A API chama a engine e g
 
 \subsection{Backend}
 
-O backend separa o recebimento das requisições, a coordenação dos fluxos e a persistência entre endpoints, \emph{Service Layer} e \emph{Repository}. Na simulação, a \emph{Service Layer} entrega o contexto da partida ao \emph{Adapter}, que converte equipes e jogadores para os formatos da engine usando os IDs do catálogo e chama a simulação. Na volta, o Adapter converte os IDs do catálogo para os IDs do banco e as coordenadas da grade para coordenadas da quadra. O \emph{Repository} persiste o resultado. A engine permanece independente da API, do banco e das sessões.
+Internamente, o backend separa o tratamento de requisições HTTP, a lógica de negócio e o acesso ao banco em três camadas: endpoints, \emph{Service Layer} e \emph{Repository} (Figura~\ref{fig:backend-architecture}). Essa divisão impede que rotas contenham consultas SQL ou regras de torneio e mantém a engine isolada de detalhes de sessão, rede e persistência.
+
+Quando uma partida precisa ser simulada, a \emph{Service Layer} reúne equipes e jogadores no banco e repassa esse contexto a um \emph{Adapter}. Esse componente existe porque a engine trabalha com identificadores textuais do catálogo (como \code{lal} ou \code{bos}) e posições em uma grade discreta, enquanto a API e o banco usam UUIDs e coordenadas em pés da quadra. Na ida, o Adapter converte os registros do banco para as estruturas da engine; na volta, faz o mapeamento inverso para que o \emph{Repository} grave o placar, os eventos, os frames e o avanço do vencedor na chave dentro de uma mesma transação.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  box/.style={reportbox,text width=2.45cm,minimum height=10mm},
+  box/.style={reportbox,text width=2.45cm,minimum height=9.5mm},
   arr/.style={reportarrow,thick}
 ]
-  \node[box] (endpoints) at (0,1.0) {\textbf{Endpoints e schemas}\\FastAPI};
-  \node[box] (service) at (3.1,1.0) {\textbf{Service Layer}\\regras e fluxos};
-  \node[box] (repo) at (6.2,1.0) {\textbf{Repository}\\consultas e gravações};
-  \node[box] (db) at (9.3,1.0) {\textbf{PostgreSQL}};
-  \node[box] (adapter) at (3.1,-1.0) {\textbf{Adapter}\\formatos, IDs e coordenadas};
-  \node[box] (engine) at (6.2,-1.0) {\textbf{Engine}\\estados e eventos};
+  \node[box] (endpoints) at (0,0.95) {\textbf{Endpoints e schemas}\\FastAPI};
+  \node[box] (service) at (3.1,0.95) {\textbf{Service Layer}\\regras e fluxos};
+  \node[box] (repo) at (6.2,0.95) {\textbf{Repository}\\consultas e gravações};
+  \node[box] (db) at (9.3,0.95) {\textbf{PostgreSQL}};
+  \node[box] (adapter) at (3.1,-0.95) {\textbf{Adapter}\\formatos, IDs e coordenadas};
+  \node[box] (engine) at (6.2,-0.95) {\textbf{Engine}\\estados e eventos};
   \draw[arr] (endpoints) -- (service);
   \draw[arr] (service) -- (repo);
   \draw[arr] (repo) -- (db);
   \draw[arr] (service.south) -- (adapter.north);
   \draw[arr] (adapter) -- (engine);
 \end{tikzpicture}
-\caption{Componentes do backend e caminhos de chamada da simulação.}
+\caption{Organização interna do backend e caminho de execução de uma simulação.}
 \label{fig:backend-architecture}
 \end{figure}
 
 \subsection{Frontend}
 
-As páginas usam hooks do TanStack Query para buscar ou atualizar dados. O TanStack Query gerencia o carregamento e o cache; os hooks chamam os serviços HTTP, que fazem as requisições ao backend. Stores em Zustand mantêm dados da interface, como a sessão ativa e as escolhas da chave. Na partida, a página entrega os frames à reprodução, que controla a exibição e permite pausar, avançar e mudar a velocidade. Eventos e placar dão contexto aos comentários. Pedidos de comentários e áudio também passam pelos hooks e serviços HTTP.
+No frontend (Figura~\ref{fig:frontend-architecture}), as páginas de navegação (\emph{Home}, \emph{Team Locker}, chaveamento, partida e estatísticas) buscam e atualizam dados por meio de hooks do TanStack Query, que cuidam do cache e dos estados de carregamento enquanto delegam as chamadas de rede aos serviços HTTP. Já o estado local compartilhado entre telas (como a sessão ativa, a identidade do participante no navegador e o modo de decisão escolhido para cada equipe) fica em stores do Zustand.
+
+Na tela da partida, os frames devolvidos pela API alimentam o módulo de reprodução, que anima os jogadores e a bola na quadra 2D e oferece controles de pausa, linha do tempo e velocidade. A partir do placar e dos eventos de cada trecho, o cliente solicita comentários em lote e síntese de voz à API, combinando a narração com efeitos sonoros gerados no próprio navegador.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  box/.style={reportbox,text width=2.5cm,minimum height=10mm},
-  arr/.style={-{Stealth[length=2.4mm,width=1.8mm]},line width=0.9pt,color=ink}
+  box/.style={reportbox,text width=2.45cm,minimum height=9.5mm},
+  arr/.style={-{Stealth[length=2.2mm,width=1.7mm]},line width=0.85pt,color=ink}
 ]
-  \node[box] (stores) at (-3.5,-1.0) {\textbf{Zustand}\\sessão e escolhas\\da chave};
-  \node[box] (pages) at (0,1.0) {\textbf{Páginas}\\Home, Locker, chave\\e partida};
-  \node[box] (query) at (3.5,1.0) {\textbf{Hooks de dados}\\TanStack Query\\cache e carregamento};
-  \node[box] (services) at (7.0,1.0) {\textbf{Serviços HTTP}\\requisições ao backend};
-  \node[box] (api) at (10.5,1.0) {\textbf{API FastAPI}};
-  \node[box] (components) at (0,-1.0) {\textbf{Componentes}\\quadra e painéis};
-  \node[box] (replay) at (3.5,-1.0) {\textbf{Reprodução}\\frames e controles};
-  \node[box] (commentary) at (7.0,-1.0) {\textbf{Comentários}\\eventos e placar};
-  \node[box] (voice) at (10.5,-1.0) {\textbf{Voz e som}\\TTS e efeitos};
+  \node[box] (stores) at (-3.4,-0.95) {\textbf{Zustand}\\sessão e escolhas\\da chave};
+  \node[box] (pages) at (0,0.95) {\textbf{Páginas}\\Home, Locker, chave\\e partida};
+  \node[box] (query) at (3.4,0.95) {\textbf{Hooks de dados}\\TanStack Query\\cache e carregamento};
+  \node[box] (services) at (6.8,0.95) {\textbf{Serviços HTTP}\\requisições ao backend};
+  \node[box] (api) at (10.2,0.95) {\textbf{API FastAPI}};
+  \node[box] (components) at (0,-0.95) {\textbf{Componentes}\\quadra e painéis};
+  \node[box] (replay) at (3.4,-0.95) {\textbf{Reprodução}\\frames e controles};
+  \node[box] (commentary) at (6.8,-0.95) {\textbf{Comentários}\\eventos e placar};
+  \node[box] (voice) at (10.2,-0.95) {\textbf{Voz e som}\\TTS e efeitos};
   \draw[arr] (pages) -- (query);
   \draw[arr] (query) -- (services);
   \draw[arr] (services) -- (api);
@@ -150,11 +155,13 @@ As páginas usam hooks do TanStack Query para buscar ou atualizar dados. O TanSt
   \draw[arr] (replay) -- (commentary);
   \draw[arr] (commentary) -- (voice);
 \end{tikzpicture}
-  \caption{As páginas usam hooks do TanStack Query, que chamam os serviços HTTP. A página da partida entrega os frames à reprodução; as respostas da API retornam pelo mesmo caminho.}
+\caption{Fluxo de dados no frontend entre páginas, cache de consultas, stores e reprodução.}
 \label{fig:frontend-architecture}
 \end{figure}
 
-\subsection{Tecnologias}
+\subsection{Tecnologias e endpoints}
+
+A Tabela~\ref{tab:technologies} resume as bibliotecas e ferramentas adotadas em cada camada do sistema, enquanto a Tabela~\ref{tab:api-endpoints} lista a superfície HTTP exposta pela API, agrupada em gerenciamento de sessões, escolha de equipes, chaveamento, simulação de partidas e narração.
 
 \begin{table}[H]
 \centering
@@ -176,92 +183,88 @@ Comentários e voz & Pollinations Text API e \code{edge-tts}\\
 \label{tab:technologies}
 \end{table}
 
-\subsection{Endpoints}
-
 \begin{table}[H]
 \centering
 \footnotesize
-\begin{tabularx}{\textwidth}{@{}L{1.6cm}L{7.65cm}Y@{}}
+\begin{tabularx}{\textwidth}{@{}L{1.45cm}L{7.55cm}Y@{}}
 \toprule
 \textbf{Método} & \textbf{Endpoint} & \textbf{Uso}\\
 \midrule
 GET & \code{/health} & Confere acesso ao banco.\\
 POST & \code{/sessions} & Cria sessão, proprietário e chave.\\
 GET & \code{/sessions/\allowbreak\{session\_hash\}} & Consulta uma sessão pelo código.\\
-POST & \code{/sessions/\allowbreak\{session\_hash\}/\allowbreak join} & Inclui participante.\\
-DELETE & \code{/sessions/\{session\_hash\}?user\_id=} & Exclui sessão pelo proprietário.\\
-DELETE & \code{/sessions/\allowbreak\{session\_hash\}/\allowbreak participants/\allowbreak\{user\_id\}} & Remove participante.\\
-GET & \code{/sessions/\{session\_hash\}/participants} & Lista participantes.\\
-GET & \code{/bracket/\{session\_hash\}?user\_id=} & Consulta a chave.\\
-POST & \code{/bracket/\{session\_hash\}} & Gera a chave.\\
-GET & \code{/team/\allowbreak\{session\_hash\}/\allowbreak team-locker?user\_id=} & Consulta equipes e reservas.\\
-POST & \code{/team/\allowbreak\{session\_hash\}/\allowbreak team-locker/\allowbreak claim} & Reserva uma equipe.\\
-POST & \code{/matches/\allowbreak\{match\_id\}/\allowbreak simulation} & Executa e grava partida (aceita \code{legendsPolicies}).\\
-GET & \code{/matches/\allowbreak\{match\_id\}/\allowbreak simulation?session\_hash=} & Busca resultado salvo.\\
+POST & \code{/sessions/\allowbreak\{session\_hash\}/\allowbreak join} & Inclui participante na sessão.\\
+DELETE & \code{/sessions/\{session\_hash\}?user\_id=} & Exclui sessão (somente proprietário).\\
+DELETE & \code{/sessions/\allowbreak\{session\_hash\}/\allowbreak participants/\allowbreak\{user\_id\}} & Remove participante e libera equipe.\\
+GET & \code{/sessions/\{session\_hash\}/participants} & Lista participantes por ordem de entrada.\\
+GET & \code{/bracket/\{session\_hash\}?user\_id=} & Consulta a chave atual.\\
+POST & \code{/bracket/\{session\_hash\}} & Gera a chave (caso ainda não exista).\\
+GET & \code{/team/\allowbreak\{session\_hash\}/\allowbreak team-locker?user\_id=} & Consulta equipes, elencos e reservas.\\
+POST & \code{/team/\allowbreak\{session\_hash\}/\allowbreak team-locker/\allowbreak claim} & Reserva uma equipe disponível.\\
+POST & \code{/matches/\allowbreak\{match\_id\}/\allowbreak simulation} & Simula e grava partida (aceita \code{legendsPolicies}).\\
+GET & \code{/matches/\allowbreak\{match\_id\}/\allowbreak simulation?session\_hash=} & Recupera simulação salva para replay.\\
 POST & \code{/commentary/batch} & Gera ou carrega comentários em cache.\\
-POST & \code{/commentary/tts} & Gera áudio MP3 a partir do texto.\\
+POST & \code{/commentary/tts} & Converte texto de comentário em áudio MP3.\\
 \bottomrule
 \end{tabularx}
-\caption{Endpoints expostos pela API. Alguns pedidos recebem IDs ou o código da sessão como parâmetro de consulta ou no corpo.}
+\caption{Endpoints expostos pela API. Identificadores de usuário e sessão são enviados por consulta ou corpo conforme a operação.}
 \label{tab:api-endpoints}
 \end{table}
 
 \section{Fluxo do usuário}
 
-A criação da sessão também gera a chave inicial. O proprietário compartilha o código da sessão para que participantes entrem e reservem uma equipe. A reserva fica ligada à pessoa e à sessão, e uma restrição no banco impede que duas pessoas reservem a mesma equipe.
+Para facilitar o uso em grupo sem exigir cadastro ou senha, cada torneio funciona como uma sessão identificada por um código público. Quando o organizador cria uma sessão (\code{POST /sessions}), o servidor já monta a chave eliminatória de oito equipes na mesma transação. O organizador compartilha o código para que até oito pessoas entrem na sessão e reservem sua equipe no \emph{Team Locker}, como resume a Figura~\ref{fig:session-sequence}. A identidade de cada participante fica armazenada localmente no navegador, e uma restrição de unicidade no banco impede que duas pessoas reservem o mesmo time.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  action/.style={reportbox,text width=2.8cm,minimum height=10mm},
+  action/.style={reportbox,text width=2.8cm,minimum height=9.5mm},
   endpoint/.style={draw=ink,fill=white,rounded corners=1pt,align=center,
-    text width=4.2cm,minimum height=12mm,font=\scriptsize,inner sep=4pt},
-  result/.style={reportbox,text width=3.0cm,minimum height=10mm},
+    text width=4.2cm,minimum height=11mm,font=\scriptsize,inner sep=4pt},
+  result/.style={reportbox,text width=3.0cm,minimum height=9.5mm},
   flow/.style={reportarrow,thick}
 ]
-  \node[action] (u1) at (0,2) {Dono cria a sessão};
-  \node[endpoint] (r1) at (5.0,2) {\code{POST /sessions}};
-  \node[result] (o1) at (10.0,2) {Sessão e chave inicial};
+  \node[action] (u1) at (0,1.65) {Dono cria a sessão};
+  \node[endpoint] (r1) at (5.0,1.65) {\code{POST /sessions}};
+  \node[result] (o1) at (10.0,1.65) {Sessão e chave inicial};
   \node[action] (u2) at (0,0) {Participante entra};
   \node[endpoint] (r2) at (5.0,0) {\shortstack{\code{POST /sessions/}\\\code{\{session\_hash\}/join}}};
   \node[result] (o2) at (10.0,0) {Participante ligado à sessão};
-  \node[action] (u3) at (0,-2) {Participante escolhe equipe};
-  \node[endpoint] (r3) at (5.0,-2) {\shortstack{\code{POST /team/}\\\code{\{session\_hash\}/}\\\code{team-locker/claim}}};
-  \node[result] (o3) at (10.0,-2) {Equipe reservada};
+  \node[action] (u3) at (0,-1.65) {Participante escolhe equipe};
+  \node[endpoint] (r3) at (5.0,-1.65) {\shortstack{\code{POST /team/}\\\code{\{session\_hash\}/}\\\code{team-locker/claim}}};
+  \node[result] (o3) at (10.0,-1.65) {Equipe reservada};
   \draw[flow] (u1) -- (r1); \draw[flow] (r1) -- (o1);
   \draw[flow] (u2) -- (r2); \draw[flow] (r2) -- (o2);
   \draw[flow] (u3) -- (r3); \draw[flow] (r3) -- (o3);
 \end{tikzpicture}
-\caption{Criação da sessão, entrada e reserva de equipe pelos endpoints atuais.}
+\caption{Etapas iniciais de criação da sessão, entrada de participantes e reserva de equipes.}
 \label{fig:session-sequence}
 \end{figure}
 
-Até oito participantes podem reservar as oito equipes disponíveis na chave. O navegador guarda a identidade de cada pessoa e envia seu ID nos pedidos que precisam confirmar a participação.
-
-A chave é o torneio eliminatório associado à sessão. O setup gera os jogos iniciais no mesmo fluxo que cria a sessão, usando as oito equipes carregadas no banco, e liga as partidas seguintes pelos vencedores. Em cada confronto, a interface permite escolher a política ofensiva de cada equipe: heurística, Legends EV (\code{legends\_ev}) ou Legends RL (\code{legends\_rl}). Também é possível iniciar uma simulação rápida ou assistir à partida em 2D. Ao fim, a interface informa se a equipe do participante venceu ou foi eliminada.
+Com a chave criada, o torneio avança em três rodadas (quartas de final, semifinais e final), ligando cada confronto à partida seguinte pelo campo \code{next\_match\_id} (Figura~\ref{fig:tournament-bracket}). Antes de iniciar um jogo pronto, tanto no card da chave quanto na tela de preparação da partida, é possível escolher individualmente a política ofensiva de cada equipe: a heurística padrão, Legends por valor esperado (\code{legends\_ev}) ou Legends por aprendizado por reforço (\code{legends\_rl}), cujo funcionamento detalhamos na Seção~5. O participante pode optar por uma simulação rápida direto na chave ou abrir a transmissão 2D, onde o placar indica o modo de decisão de cada lado e, ao encerrar o confronto, exibe um resumo único informando o vencedor, os destaques da partida e, quando aplicável, o título ou a eliminação da equipe do usuário.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
   team/.style={draw=ink,fill=white,align=center,text width=1.35cm,
-    minimum height=6mm,font=\scriptsize,inner sep=2pt},
-  match/.style={reportbox,text width=1.45cm,minimum height=8mm},
+    minimum height=5.5mm,font=\scriptsize,inner sep=2pt},
+  match/.style={reportbox,text width=1.45cm,minimum height=7.5mm},
   line/.style={thin,color=linegray},
   advance/.style={-{Stealth[length=1.6mm]},thick,color=ink}
 ]
-  \node[font=\scriptsize] at (0,5.8) {Equipes};
-  \node[font=\scriptsize] at (3.1,5.8) {Quartas};
-  \node[font=\scriptsize] at (6.8,5.8) {Semifinais};
-  \node[font=\scriptsize] at (10.4,5.8) {Final};
-  \foreach \n/\y in {1/5.2,2/4.8,3/4.0,4/3.6,5/2.1,6/1.7,7/0.9,8/0.5}
+  \node[font=\scriptsize] at (0,5.2) {Equipes};
+  \node[font=\scriptsize] at (3.1,5.2) {Quartas};
+  \node[font=\scriptsize] at (6.8,5.2) {Semifinais};
+  \node[font=\scriptsize] at (10.4,5.2) {Final};
+  \foreach \n/\y in {1/4.65,2/4.25,3/3.55,4/3.15,5/1.85,6/1.45,7/0.75,8/0.35}
     \node[team] (t\n) at (0,\y) {Equipe \n};
-  \node[match] (q1) at (3.1,5.0) {J1};
-  \node[match] (q2) at (3.1,3.8) {J2};
-  \node[match] (q3) at (3.1,1.9) {J3};
-  \node[match] (q4) at (3.1,0.7) {J4};
-  \node[match] (s1) at (6.8,4.4) {J5};
-  \node[match] (s2) at (6.8,1.3) {J6};
-  \node[match] (final) at (10.4,2.85) {J7};
+  \node[match] (q1) at (3.1,4.45) {J1};
+  \node[match] (q2) at (3.1,3.35) {J2};
+  \node[match] (q3) at (3.1,1.65) {J3};
+  \node[match] (q4) at (3.1,0.55) {J4};
+  \node[match] (s1) at (6.8,3.9) {J5};
+  \node[match] (s2) at (6.8,1.1) {J6};
+  \node[match] (final) at (10.4,2.5) {J7};
   \foreach \a/\b in {t1/q1,t2/q1,t3/q2,t4/q2,t5/q3,t6/q3,t7/q4,t8/q4}
     \draw[line] (\a.east) -- (\b.west);
   \draw[advance] (q1.east) to[out=0,in=180] (s1.west);
@@ -270,9 +273,9 @@ A chave é o torneio eliminatório associado à sessão. O setup gera os jogos i
   \draw[advance] (q4.east) to[out=0,in=180] (s2.west);
   \draw[advance] (s1.east) to[out=0,in=180] (final.west);
   \draw[advance] (s2.east) to[out=0,in=180] (final.west);
-  \node[font=\tiny,align=center] at (5.8,-0.05) {Setas de avanço: \code{next\_match\_id}};
+  \node[font=\tiny,align=center] at (5.8,-0.15) {Setas de avanço: \code{next\_match\_id}};
 \end{tikzpicture}
-\caption{Chave eliminatória de oito equipes.}
+\caption{Chave eliminatória de oito equipes e encadeamento entre rodadas.}
 \label{fig:tournament-bracket}
 \end{figure}
 
@@ -280,12 +283,14 @@ A chave é o torneio eliminatório associado à sessão. O setup gera os jogos i
 
 \subsection{Preparação do catálogo}
 
-A pipeline busca estatísticas de jogadores e equipes na NBA. A posição clássica dos jogadores vem de uma página do Basketball-Reference salva localmente. Depois, combina os dados, deriva atributos usados pela engine e valida os arquivos antes de gravá-los. A saída contém \code{players.json}, \code{teams.json}, \code{data\_quality.json} e \code{attributes\_table.csv}.
+Para que as simulações reflitam jogadores reais sem depender de consultas externas em tempo real, construímos uma pipeline offline em duas etapas (Figura~\ref{fig:data-pipeline}). Na etapa de coleta (\emph{fetch}), o script consulta estatísticas de jogadores e equipes na NBA e salva as respostas brutas em cache local. Como a API oficial publica apenas posições amplas (\code{G}, \code{F} e \code{C}), a taxonomia clássica de cinco posições vem de uma página de totais do Basketball-Reference salva manualmente no cache local, contornando bloqueios automáticos do site.
+
+Na etapa seguinte (\emph{derive}), os dados são cruzados e convertidos nos doze atributos normalizados que a engine e a interface consomem (como aproveitamentos de dois pontos, três pontos e lance livre, taxas de rebote, roubo, perda de posse, faltas, uso, stamina e fator decisivo). Antes de gravar qualquer saída, um estágio de validação verifica faixas de valores e integridade referencial entre jogadores e elencos; se algo falhar, os arquivos anteriores permanecem intactos. Quando tudo passa, a pipeline gera \code{players.json}, \code{teams.json}, \code{data\_quality.json} e \code{attributes\_table.csv}.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  stage/.style={reportbox,text width=2.7cm,minimum height=12mm},
+  stage/.style={reportbox,text width=2.7cm,minimum height=11mm},
   flow/.style={reportarrow,thick}
 ]
   \node[stage] (source) at (0,0) {\textbf{Fontes}\\NBA Stats e Basketball-Reference};
@@ -298,19 +303,17 @@ A pipeline busca estatísticas de jogadores e equipes na NBA. A posição cláss
   \draw[flow] (derive) -- (validate);
   \draw[flow] (validate) -- (json);
 \end{tikzpicture}
-\caption{Preparação offline do catálogo depois da coleta das fontes.}
+\caption{Etapas da pipeline offline de coleta, derivação e validação do catálogo.}
 \label{fig:data-pipeline}
 \end{figure}
 
-A validação protege o catálogo anterior: os arquivos processados só são gravados quando a saída respeita os schemas.
-
-O catálogo processado contém 30 equipes e 582 jogadores. Na carga inicial, entram oito equipes pré-selecionadas no seed e os jogadores de seus elencos. O \emph{Team Locker} e a chave usam essas equipes.
+O catálogo completo cobre todas as 30 equipes da liga e 582 jogadores com minutos registrados na temporada. Como o torneio da aplicação trabalha com chaves de oito participantes, o script de \emph{seed} carrega no PostgreSQL oito equipes pré-selecionadas (BKN, NYK, BOS, GSW, OKC, LAL, DEN e PHI) junto aos seus respectivos elencos, conforme ilustra a Figura~\ref{fig:catalog-funnel}.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  stage/.style={draw=ink,fill=gray!10,align=center,minimum height=12mm,
-    text width=3.4cm,font=\small,inner sep=5pt},
+  stage/.style={draw=ink,fill=gray!10,align=center,minimum height=11mm,
+    text width=3.4cm,font=\small,inner sep=4pt},
   flow/.style={reportarrow,thick}
 ]
   \node[stage] (catalog) at (0,0) {Catálogo processado\\30 equipes\\582 jogadores};
@@ -319,36 +322,37 @@ O catálogo processado contém 30 equipes e 582 jogadores. Na carga inicial, ent
   \draw[flow] (catalog) -- (seed);
   \draw[flow] (seed) -- (locker);
 \end{tikzpicture}
-\caption{O seed usa oito equipes do catálogo para a aplicação.}
+\caption{Recorte aplicado pelo script de seed para popular o ambiente da aplicação.}
 \label{fig:catalog-funnel}
 \end{figure}
 
 \subsection{Esquema do banco}
 
-O banco armazena o catálogo e os dados das sessões. Uma partida pode ter uma simulação salva, com eventos e blocos de frames usados na reprodução.
+O PostgreSQL armazena tanto o catálogo estático (\code{teams} e \code{players}) quanto os dados dinâmicos de cada torneio (\code{sessions}, \code{users}, \code{matches} e tabelas de simulação), como mostra a Figura~\ref{fig:database}. Cada sessão reúne vários participantes e sete partidas, ligadas entre si por \code{next\_match\_id} e \code{next\_match\_slot}, de modo que duas partidas de uma rodada apontam para vagas distintas (\code{home} ou \code{away}) da mesma partida na rodada seguinte.
+
+Para garantir que um confronto não seja simulado duas vezes, \code{match\_simulations} impõe unicidade sobre \code{match\_id} (relação 1:0..1 com \code{matches}). Essa tabela guarda a semente aleatória, a versão da política, os modos escolhidos por lado (\code{legends\_sides} e \code{legends\_policies}) e o cache de comentários por idioma (\code{commentaries}). Os detalhes de execução ficam separados em duas tabelas filhas: \code{match\_events} registra os lances ordenados por \code{sequence} (armazenando IDs de equipe e jogador como dados do log, sem chaves estrangeiras rígidas), e \code{match\_frame\_chunks} agrupa os frames em blocos JSON para evitar milhares de linhas individuais por partida.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  entity/.style={draw=linegray,align=left,text width=4.0cm,font=\scriptsize,
-    inner sep=4pt,fill=gray!5,minimum height=11mm},
+  entity/.style={draw=linegray,align=left,text width=4.05cm,font=\scriptsize,
+    inner sep=4pt,fill=gray!5,minimum height=10.5mm},
   rel/.style={-{Stealth[length=1.5mm]},thin,color=linegray},
   cardinal/.style={font=\tiny,fill=white,inner sep=1pt}
 ]
-  \node[entity] (sessions) at (-5.5,5.4) {\textbf{sessions}\\\code{id} PK, \code{hash} UNIQUE, \code{name}\\\code{owner\_id} FK $\rightarrow$ users};
-  \node[entity] (users) at (0,5.4) {\textbf{users}\\\code{id} PK, \code{session\_id} FK\\\code{team\_id} FK, \code{name}, \code{join\_sequence}};
-  \node[entity] (teams) at (5.5,5.4) {\textbf{teams}\\\code{id} PK, \code{catalog\_id} UNIQUE\\\code{name}, \code{abbreviation}, \code{season}\\\code{team\_stats}};
-  \node[entity] (matches) at (-5.5,2.0) {\textbf{matches}\\\code{id} PK, \code{session\_id} FK\\\code{home\_team\_id} FK $\rightarrow$ teams\\\code{away\_team\_id} FK $\rightarrow$ teams\\\code{winner\_team\_id} FK $\rightarrow$ teams\\\code{next\_match\_id} FK\\$\rightarrow$ matches\\\code{next\_match\_slot}, round\\status, placar};
-  \node[entity] (simulations) at (0,2.0) {\textbf{match\_simulations}\\\code{id} PK\\\code{match\_id} FK UNIQUE\\\code{status}, \code{iterations\_completed}\\\code{random\_seed}, \code{policy\_version}\\\code{legends\_sides}, \code{commentaries}};
-  \node[entity] (players) at (5.5,2.0) {\textbf{players}\\\code{id} PK, \code{team\_id} FK\\\code{catalog\_id}, \code{name}, \code{position}\\\code{attributes}};
+  \node[entity] (sessions) at (-5.5,5.15) {\textbf{sessions}\\\code{id} PK, \code{hash} UNIQUE, \code{name}\\\code{owner\_id} FK $\rightarrow$ users};
+  \node[entity] (users) at (0,5.15) {\textbf{users}\\\code{id} PK, \code{session\_id} FK\\\code{team\_id} FK, \code{name}, \code{join\_sequence}};
+  \node[entity] (teams) at (5.5,5.15) {\textbf{teams}\\\code{id} PK, \code{catalog\_id} UNIQUE\\\code{name}, \code{abbreviation}, \code{season}\\\code{team\_stats}};
+  \node[entity] (matches) at (-5.5,1.85) {\textbf{matches}\\\code{id} PK, \code{session\_id} FK\\\code{home\_team\_id} FK $\rightarrow$ teams\\\code{away\_team\_id} FK $\rightarrow$ teams\\\code{winner\_team\_id} FK $\rightarrow$ teams\\\code{next\_match\_id} FK $\rightarrow$ matches\\\code{next\_match\_slot}, round, status, placar};
+  \node[entity] (simulations) at (0,1.85) {\textbf{match\_simulations}\\\code{id} PK, \code{match\_id} FK UNIQUE\\\code{status}, \code{iterations\_completed}\\\code{random\_seed}, \code{policy\_version}\\\code{legends\_sides}, \code{legends\_policies}\\\code{commentaries}};
+  \node[entity] (players) at (5.5,1.85) {\textbf{players}\\\code{id} PK, \code{team\_id} FK\\\code{catalog\_id}, \code{name}, \code{position}\\\code{attributes}};
   \node[entity] (events) at (-2.75,-1.4) {\textbf{match\_events}\\\code{id} PK, \code{simulation\_id} FK\\\code{sequence}, \code{iteration}, \code{type}\\\code{team\_id}, \code{player\_id}\\\code{target\_player\_id}, \code{payload} JSON};
   \node[entity] (chunks) at (2.75,-1.4) {\textbf{match\_frame\_chunks}\\\code{id} PK, \code{simulation\_id} FK\\\code{chunk\_index}\\\code{first\_iteration}, \code{frames} JSON};
 
-  % As setas partem da tabela que contém a FK.
   \draw[rel] (users.west) -- (sessions.east);
-  \node[cardinal] at (-2.75,3.9){1:N};
+  \node[cardinal] at (-2.75,3.75){1:N};
   \draw[rel] (users.east) -- (teams.west);
-  \node[cardinal] at (2.75,3.9){N:1};
+  \node[cardinal] at (2.75,3.75){N:1};
   \draw[rel] (matches.north) -- node[cardinal,left]{session\_id: N:1} (sessions.south);
   \draw[rel] (players.north) -- node[cardinal,right]{team\_id: N:1} (teams.south);
   \draw[rel] (matches.north east) to[out=20,in=230]
@@ -356,62 +360,61 @@ O banco armazena o catálogo e os dados das sessões. Uma partida pode ter uma s
   \draw[rel] (matches.north west) ..
     controls +(-0.5,-0.35) and +(-0.5,0.35) .. (matches.south west);
   \draw[rel] (simulations.west) -- (matches.east);
-  \node[cardinal] at (-2.75,0.45){1:0..1};
+  \node[cardinal] at (-2.75,0.4){1:0..1};
   \draw[rel] (events.north east) -- (simulations.south west);
-  \node[cardinal] at (-1.45,0.1){1:N};
+  \node[cardinal] at (-1.45,0.05){1:N};
   \draw[rel] (chunks.north west) -- (simulations.south east);
-  \node[cardinal] at (1.45,0.1){1:N};
+  \node[cardinal] at (1.45,0.05){1:N};
 \end{tikzpicture}
-\caption{Tabelas principais, referências entre FKs e cardinalidades. PK é chave primária; FK é chave estrangeira.}
+\caption{Tabelas principais, referências entre FKs e cardinalidades (PK: chave primária; FK: chave estrangeira).}
 \label{fig:database}
 \end{figure}
 
-Uma sessão tem vários participantes e partidas. Cada equipe tem vários jogadores. Uma partida pode ter zero ou uma simulação, pois \code{match\_id} é único em \code{match\_simulations}. Cada simulação pode ter vários eventos e blocos de frames. O campo \code{next\_match\_id} aponta para a partida seguinte. Na chave deste projeto, duas partidas de uma rodada podem apontar para a mesma partida da rodada seguinte.
-
-Os IDs de equipe e jogador dentro dos eventos são valores do log. As partidas se relacionam pelo campo \code{next\_match\_id}, e \code{next\_match\_slot} indica a vaga de destino na rodada seguinte.
-
 \section{Engine e políticas}
 
-Na execução usada pela API, a partida avança ação por ação em uma grade de $15 \times 7$ células, mapeada para uma quadra de $94 \times 50$ pés. Cada equipe pode usar a heurística, Legends EV ou Legends RL; a heurística é a opção padrão. O \code{MatchRunner} prepara a partida e registra frames e eventos. A \code{StateMachine} consulta a política escolhida e resolve as ações. Todas as políticas seguem o contrato \code{ActionPolicy}: o método \code{decide} retorna a ação, o alvo do passe ou a direção do movimento.
+A simulação executada pela API avança uma ação por vez sobre uma grade espacial de $15 \times 7$ células, mapeada linearmente para as dimensões oficiais de uma quadra de $94 \times 50$ pés (com os aros nas extremidades centrais). Como resume a Figura~\ref{fig:engine-arch}, o \code{MatchRunner} inicializa escalações, posições e gerador aleatório determinístico, executa o número pedido de transições (estendendo o jogo em morte súbita caso termine empatado) e captura o estado após cada passo. A \code{StateMachine} consulta a política ofensiva ativa para a equipe com a bola, aplica as regras físicas da jogada e reposiciona os demais jogadores sem colisões. Todas as políticas implementam o protocolo \code{ActionPolicy}, cujo método \code{decide} devolve um \code{ActionDecision} indicando se o portador vai arremessar, passar a um colega ou driblar em uma direção.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  component/.style={reportbox,text width=2.8cm,minimum height=11mm,font=\scriptsize},
+  component/.style={reportbox,text width=2.8cm,minimum height=10.5mm,font=\scriptsize},
   policy/.style={draw=ink,fill=white,rounded corners=1pt,align=center,
-    text width=2.5cm,minimum height=8mm,font=\scriptsize},
+    text width=2.5cm,minimum height=7.5mm,font=\scriptsize},
   flow/.style={reportarrow,thick},
   choice/.style={reportarrow,thin}
 ]
-  \node[component] (runner) at (0,1.0) {\textbf{MatchRunner}\\prepara o jogo\\captura frames e eventos};
-  \node[component] (machine) at (4.5,1.0) {\textbf{StateMachine}\\consulta a política e resolve a ação};
-  \node[component] (contract) at (9.0,1.0) {\textbf{ActionPolicy}\\contrato \code{decide}};
+  \node[component] (runner) at (0,0.95) {\textbf{MatchRunner}\\prepara o jogo\\captura frames e eventos};
+  \node[component] (machine) at (4.5,0.95) {\textbf{StateMachine}\\consulta a política e resolve a ação};
+  \node[component] (contract) at (9.0,0.95) {\textbf{ActionPolicy}\\contrato \code{decide}};
   \draw[flow] (runner) -- (machine);
   \draw[flow] (machine) -- (contract);
-  \node[policy] (heuristic) at (2.2,-0.45) {Heurística};
-  \node[policy] (expected) at (6.2,-0.45) {Legends por valor esperado};
-  \node[policy] (ppo) at (10.2,-0.45) {Legends RL (PPO)};
+  \node[policy] (heuristic) at (2.2,-0.4) {Heurística};
+  \node[policy] (expected) at (6.2,-0.4) {Legends por valor esperado};
+  \node[policy] (ppo) at (10.2,-0.4) {Legends RL (PPO)};
   \draw[thin] (contract.south) -- (9,0.15);
   \draw[thin] (2.2,0.15) -- (10.2,0.15);
   \draw[choice] (2.2,0.15) -- (heuristic.north);
   \draw[choice] (6.2,0.15) -- (expected.north);
   \draw[choice] (10.2,0.15) -- (ppo.north);
-  \node[component] (decision) at (6.2,-1.85) {\textbf{ActionDecision}\\ação, alvo ou direção};
+  \node[component] (decision) at (6.2,-1.7) {\textbf{ActionDecision}\\ação, alvo ou direção};
   \draw[flow] (heuristic.south) to[out=-90,in=150] (decision.west);
   \draw[flow] (expected.south) -- (decision.north);
   \draw[flow] (ppo.south) to[out=-90,in=30] (decision.east);
 \end{tikzpicture}
-\caption{Arquitetura interna da engine.}
+\caption{Arquitetura interna da engine e desacoplamento das políticas via \code{ActionPolicy}.}
+\label{fig:engine-arch}
 \end{figure}
 
-\subsection*{Zonas de decisão e ações}
+\subsection{Heurística, Legends EV e resolução das jogadas}
+
+As decisões ofensivas dependem da zona em que o portador da bola se encontra em relação à cesta atacada (Figura~\ref{fig:court-actions}, à esquerda). Na política heurística padrão, se restarem dois segundos ou menos no relógio de posse, o jogador força o arremesso de qualquer ponto para não estourar o tempo. Fora dessa situação, além de 31 pés da cesta a heurística não arremessa e alterna entre avançar com a bola (65\%) ou passar (35\%), ponderando os colegas pela taxa de uso e pela proximidade do aro. Dentro do alcance normal, a chance-base de arremesso varia por faixa: 58\% até 14 pés (zona próxima), 40\% na meia distância (entre 14 e 23,75 pés) e, do arco de três pontos até 31 pés, uma taxa derivada de \code{three\_pt\_pct} limitada entre 14\% e 38\%. Com sete segundos ou menos no relógio de posse, essa probabilidade cresce linearmente em direção a 90\%. Quando não arremessa, o portador distribui a chance restante entre passe e drible (75\%/25\% perto do aro; 50\%/50\% nas demais faixas).
 
 \begin{figure}[H]
 \centering
 \begin{minipage}[t]{0.49\textwidth}
 \vspace{0pt}
 \centering
-\begin{tikzpicture}[x=0.78cm,y=0.78cm]
+\begin{tikzpicture}[x=0.76cm,y=0.76cm]
   \draw[thick] (0,0) rectangle (9.4,5);
   \draw (4.7,0) -- (4.7,5);
   \draw (4.7,2.5) circle (0.9);
@@ -427,8 +430,8 @@ Na execução usada pela API, a partida avança ação por ação em uma grade d
   \node[font=\scriptsize,fill=white,inner sep=1pt] at (1.0,3.65) {Zona próxima};
   \node[font=\scriptsize,fill=white,inner sep=1pt] at (2.35,4.25) {Meia distância};
   \node[font=\scriptsize,fill=white,inner sep=1pt] at (3.2,0.5) {Três pontos};
-  \node[font=\scriptsize,align=center,text width=6.5cm] at (4.7,-0.8)
-    {Zonas medidas pela distância até a cesta atacada. Acima do alcance normal, a heurística prioriza passe e movimento. Com 2 s, força o arremesso.};
+  \node[font=\scriptsize,align=center,text width=6.4cm] at (4.7,-0.75)
+    {Zonas medidas até a cesta atacada. Acima de 31 pés a heurística prioriza passe e movimento; com 2 s, força o arremesso.};
 \end{tikzpicture}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.49\textwidth}
@@ -436,64 +439,54 @@ Na execução usada pela API, a partida avança ação por ação em uma grade d
 \small
 \textbf{13 ações do PPO}
 \begin{itemize}
-  \item 1 arremesso.
-  \item 4 passes para colegas em quadra.
+  \item 1 arremesso (sujeito à regra de meia quadra).
+  \item 4 passes para os colegas em quadra.
   \item 8 movimentos: N, NE, E, SE, S, SW, W e NW.
 \end{itemize}
 \begin{center}
-\begin{tikzpicture}[>=Stealth,scale=1.15]
+\begin{tikzpicture}[>=Stealth,scale=1.1]
   \foreach \x/\y/\a in {0/2/NW,1/2/N,2/2/NE,0/1/W,2/1/E,0/0/SW,1/0/S,2/0/SE} {
-    \node[draw,circle,minimum size=7mm,font=\scriptsize] at (\x,\y) {\a};
+    \node[draw,circle,minimum size=6.5mm,font=\scriptsize] at (\x,\y) {\a};
   }
-  \node[draw,rounded corners,align=center,font=\scriptsize,text width=2.8cm] at (4.7,1.5) {4 passes\\P1, P2, P3, P4};
-  \node[draw,rounded corners,align=center,font=\scriptsize,text width=2.8cm] at (4.7,0.4) {1 arremesso};
+  \node[draw,rounded corners,align=center,font=\scriptsize,text width=2.7cm] at (4.6,1.5) {4 passes\\P1, P2, P3, P4};
+  \node[draw,rounded corners,align=center,font=\scriptsize,text width=2.7cm] at (4.6,0.4) {1 arremesso};
 \end{tikzpicture}
 \end{center}
 \end{minipage}
-\caption{Zonas de decisão da engine e grupos das 13 ações disponíveis ao PPO.}
+\caption{Zonas de decisão da quadra e conjunto de 13 ações discretas usadas pelo agente PPO.}
 \label{fig:court-actions}
 \end{figure}
 
-\subsection{Heurística e Legends}
+Independentemente da política que escolheu o arremesso, a conversão segue a mesma função \code{shot\_make\_probability}. Ela parte de \code{two\_pt\_pct} ou \code{three\_pt\_pct} conforme o arco de 23,75 pés, soma 4 pontos percentuais até 10 pés (com teto de 78\%) e, além da linha de três, aplica um decaimento quadrático com a distância, \code{max(0.08, 1 - ((distância - 23.75) / 22)**2)}, com piso de 4\%. A fadiga reduz o aproveitamento quando a stamina cai abaixo de 40\% (em \code{0.25 * (0.40 - stamina)}), enquanto nos últimos cinco minutos do quarto período ou prorrogação o atributo \code{clutch\_factor} ajusta a chance em até $\pm 6$ pontos percentuais, mantendo o resultado entre 10\% e 95\%.
 
-Na política heurística, a escolha entre passe, movimento e arremesso é um sorteio ponderado pelo relógio da posse e pela distância da cesta. Com dois segundos ou menos, a política força uma tentativa de arremesso, inclusive quando o jogador está além do alcance normal. A regra privilegia a finalização quando o relógio está prestes a zerar.
+A política Legends por valor esperado (\code{legends\_ev}) substitui o sorteio da heurística por uma comparação analítica de um passo. Exceto com até dois segundos no relógio, ela só considera arremessar se a posição obedecer a \code{can\_shoot\_from\_position}, regra que bloqueia arremessos do campo de defesa fora de desespero ($\le 2$ s), dos 10 segundos finais do período ou do \emph{clutch time}. A partir daí, compara a pontuação esperada do próprio arremesso (\code{expected\_shot\_points}, já com o desconto quadrático de distância), a do melhor colega descontada pela chance estimada de interceptação (entre 4\% e 35\%) e a do melhor passo legal descontada pelo risco de desarme (entre 3\% e 25\%), escolhendo a alternativa de maior retorno esperado.
 
-Acima de 31 pés da cesta, a heurística concentra a escolha em movimento, com peso de 65\%, e passe, com 35\%, para levar a bola a uma posição de arremesso. Até 14 pés, a chance-base de arremessar é 58\%, pois essa faixa representa a zona próxima. Acima de 14 e abaixo de 23,75 pés, a chance-base cai para 40\%, faixa de meia distância. A partir do arco de 23,75 pés e até 31 pés, o atributo de acerto de três pontos define a chance: toma-se 15\% como referência, multiplica-se a diferença por 1,15 e limita-se o resultado entre 14\% e 38\%. Assim, o atributo de três pontos pesa mais nas decisões de longa distância, e os limites mantêm a chance em uma faixa controlada. Quando escolhe passe, a heurística pondera os colegas pelo uso e pela progressão em direção à cesta.
-
-Quando restam sete segundos ou menos, a heurística aumenta a chance de arremesso linearmente em direção a 90\%, usando a fração \code{(7 - relógio) / 7} para aumentar a urgência conforme o relógio diminui. Estabelecemos um teto de 92\% como limite superior, embora a meta de 90\% e o arremesso obrigatório aos dois segundos façam esse teto não atuar no fluxo normal. Se a ação não for arremessar, a política distribui a parte restante em 75\% para passe e 25\% para movimento na zona próxima, favorecendo a circulação da bola. Nas outras faixas, passe e movimento dividem essa parte igualmente.
-
-O atributo de arremesso também entra na conversão (\code{shot\_make\_probability}). A engine usa \code{two\_pt\_pct} ou \code{three\_pt\_pct} conforme a posição em relação ao arco de 23,75 pés. Em arremessos de dois pontos a até 10 pés, soma quatro pontos percentuais e limita a chance a 78\%, para distinguir tentativas próximas sem elevar demais o acerto. Além do arco de 23,75 pés, multiplica a chance por um fator quadrático de distância \code{max(0.08, 1 - ((distância - 23.75) / 22)**2)} com piso de 4\%, penalizando fortemente arremessos muito longos. Abaixo de 40\% de stamina, aplica penalidade de \code{0.25 * (0.40 - stamina)} e mantém piso de 15\% para arremessos normais ou 3\% para tentativas acima de 30 pés. No quarto período ou prorrogação, nos últimos cinco minutos (\code{is\_clutch\_time}), o atributo de clutch ajusta a chance por \code{(clutch\_factor - 0.5) * 0.12}, limitado ao intervalo entre 10\% e 95\%.
-
-Legends por valor esperado também força o arremesso quando restam dois segundos no relógio de posse. Nas demais situações, aplica a regra \code{can\_shoot\_from\_position}, que restringe arremessos a partir do campo de defesa (antes da linha do meio da quadra), liberando-os apenas com até 2 segundos no relógio de posse, nos 10 segundos finais do período ou em \emph{clutch time}. Quando o arremesso é permitido, compara seu valor esperado com o passe para o colega de maior valor esperado e o melhor movimento legal. O valor de cada arremesso (\code{expected\_shot\_points}) é a pontuação possível multiplicada por \code{shot\_make\_probability} com o mesmo ajuste quadrático de distância da resolução. O valor do passe é reduzido por uma estimativa baseada na taxa de perda do passador e na média de roubos dos defensores, limitada entre 4\% e 35\%. O movimento recebe desconto semelhante pela chance de desarme, limitada entre 3\% e 25\%. A política escolhe a opção de maior valor e sorteia em caso de empate.
-
-Na execução da ação, um passe pode ser interceptado por um defensor a até 0,72 células da linha entre passador e recebedor. Uma obstrução direta a até 0,45 células aumenta o risco, pois o defensor ocupa a trajetória. No movimento, um passo legal aproxima o portador da cesta. A marcação a até 1,05 células pode provocar desarme. Quando não há passo legal, a heurística usa uma ação parada que pode gerar falta com chance-base de 8\%, sem encerrar a posse. A cada segundo em quadra, a stamina cai 0,0005, até o piso de 0,20 que mantém um mínimo de resistência. O portador da bola recebe multiplicador de esforço 1,35 para representar o gasto maior durante a ação. Após um erro, os dez jogadores disputam o rebote, com prioridade para quem está a até 4,25 células do aro. O peso combina a habilidade \code{0.04 + rebound\_rate}, que mantém uma chance-base para cada jogador, com a proximidade \code{1 / (0.5 + dist**2.2)}. A defesa recebe multiplicador 2,4, que aumenta sua chance de recuperar a bola. Se ninguém estiver no raio de disputa, a engine considera os jogadores mais próximos do aro. Quando a equipe atacante recupera o rebote, mantém a posse e recebe até 14 segundos no relógio de arremesso, reduzidos pelo tempo restante do quarto. Esse reset dá uma segunda tentativa com menos tempo que uma posse nova.
+Escolhida a ação, a engine resolve os efeitos físicos considerando a geometria da quadra. Passes só sofrem risco de interceptação quando há um marcador a até 0,72 células do segmento entre passador e recebedor (com risco agravado em obstrução direta a até 0,45 células). No drible, cada passo legal aproxima o portador do aro e só pode sofrer desarme se houver marcador a até 1,05 células; sem direção livre, o jogador segura a bola e pode sofrer falta (chance-base de 8\%, sem encerrar a posse). Em cada transição, a stamina decai 0,0005 por segundo até o piso de 0,20, com multiplicador 1,35 para quem tem a bola. Após uma cesta, duas transições organizam a reposição de fundo de quadra; após um erro, os jogadores a até 4,25 células do aro disputam o rebote ponderados por \code{0.04 + rebound\_rate}, proximidade \code{1 / (0.5 + dist**2.2)} e vantagem defensiva de 2,4 vezes. Se o ataque fica com o rebote, mantém a posse com o relógio ajustado para até 14 segundos.
 
 \subsection{Aprendizado por reforço (PPO)}
 
-Legends RL usa uma política PPO treinada fora das partidas, com o comando \code{make train-rl}. O treinamento usado nesta avaliação teve 200 mil passos. O estado reúne 66 valores sobre o relógio, o placar e as posições e atributos dos jogadores. A recompensa corresponde à variação do saldo de pontos da equipe controlada entre decisões.
+A terceira política, Legends RL (\code{legends\_rl}), treina uma rede neural offline com o comando \code{make train-rl} usando \code{MaskablePPO} \cite{schulman2017ppo,maskableppo}. Enquanto a heurística e o Legends EV aplicam regras fixas, o agente PPO observa um vetor de 66 números (relógio, placar, posições e atributos dos cinco atacantes e cinco defensores) e aprende a escolher entre as 13 ações da Figura~\ref{fig:court-actions} recebendo como recompensa apenas a variação do saldo de pontos entre decisões. Em cada passo, uma máscara desabilita ações ilegais, como movimentos bloqueados e arremessos proibidos por \code{can\_shoot\_from\_position}.
 
-O agente escolhe entre 13 ações: arremessar, passar para um dos quatro colegas em quadra ou mover-se em uma de oito direções. Uma máscara limita a escolha às ações permitidas no estado atual. O modelo usa \code{MaskablePPO}, uma versão do PPO que aceita essa máscara. \cite{schulman2017ppo,maskableppo}
-
-Na API, o campo \code{legendsPolicies} permite escolher a política de cada equipe de forma independente: heurística, \code{legends\_ev} ou \code{legends\_rl}. Quando o modelo de Legends RL não está disponível, o sistema usa Legends EV como alternativa.
+Conforme mostra a Figura~\ref{fig:policy-flow}, as três políticas se encaixam no mesmo ponto de decisão sem alterar a física da partida. Pela API, o campo \code{legendsPolicies} permite combinar livremente heurística, \code{legends\_ev} e \code{legends\_rl} entre mandante e visitante; caso o arquivo do modelo treinado não esteja disponível no servidor, uma seleção \code{legends\_rl} recorre automaticamente a Legends EV.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  box/.style={reportbox,text width=2.6cm,minimum height=10mm},
-  rule/.style={draw=ink,fill=gray!15,align=center,text width=2.8cm,
-    minimum height=12mm,font=\scriptsize,inner sep=4pt},
-  ml/.style={draw=ink,dashed,fill=white,align=center,text width=2.8cm,
-    minimum height=12mm,font=\scriptsize,inner sep=4pt},
+  box/.style={reportbox,text width=2.55cm,minimum height=9.5mm},
+  rule/.style={draw=ink,fill=gray!15,align=center,text width=2.75cm,
+    minimum height=11mm,font=\scriptsize,inner sep=4pt},
+  ml/.style={draw=ink,dashed,fill=white,align=center,text width=2.75cm,
+    minimum height=11mm,font=\scriptsize,inner sep=4pt},
   arr/.style={reportarrow,thick}
 ]
-  \node[box] (state) at (0,1) {Estado da partida};
-  \node[box] (choose) at (3.2,1) {\code{ActionPolicy}\\Strategy};
-  \node[rule] (heur) at (6.4,2.2) {\textbf{REGRA}\\Heurística};
-  \node[rule] (ev) at (6.4,0.5) {\textbf{REGRA}\\Legends por valor esperado};
-  \node[ml] (ppo) at (6.4,-1.2) {\textbf{APRENDIZADO DE MÁQUINA}\\Legends RL (PPO)};
-  \node[box] (mask) at (9.7,-1.2) {Máscara de ações\\legais};
-  \node[box] (action) at (9.7,1) {Ação escolhida};
-  \node[box] (update) at (13.0,1) {Engine atualiza\\estado e resultado};
+  \node[box] (state) at (0,0.95) {Estado da partida};
+  \node[box] (choose) at (3.2,0.95) {\code{ActionPolicy}\\Strategy};
+  \node[rule] (heur) at (6.4,2.05) {\textbf{REGRA}\\Heurística};
+  \node[rule] (ev) at (6.4,0.45) {\textbf{REGRA}\\Legends por valor esperado};
+  \node[ml] (ppo) at (6.4,-1.15) {\textbf{APRENDIZADO DE MÁQUINA}\\Legends RL (PPO)};
+  \node[box] (mask) at (9.7,-1.15) {Máscara de ações\\legais};
+  \node[box] (action) at (9.7,0.95) {Ação escolhida};
+  \node[box] (update) at (13.0,0.95) {Engine atualiza\\estado e resultado};
   \draw[arr] (state) -- (choose);
   \draw[arr] (choose.east) -- (heur.west);
   \draw[arr] (choose.east) -- (ev.west);
@@ -503,41 +496,43 @@ Na API, o campo \code{legendsPolicies} permite escolher a política de cada equi
   \draw[arr] (ppo) -- (mask);
   \draw[arr] (mask.north) -- (action.south);
   \draw[arr] (action) -- (update);
-  \draw[draw=ink,fill=gray!15] (7.6,-2.15) rectangle (8.0,-1.9);
-  \node[font=\tiny,anchor=west] at (8.1,-2.025) {Regras};
-  \draw[draw=ink,dashed,fill=white] (9.1,-2.15) rectangle (9.5,-1.9);
-  \node[font=\tiny,anchor=west] at (9.6,-2.025) {Aprendizado de máquina};
+  \draw[draw=ink,fill=gray!15] (7.6,-2.05) rectangle (8.0,-1.8);
+  \node[font=\tiny,anchor=west] at (8.1,-1.925) {Regras};
+  \draw[draw=ink,dashed,fill=white] (9.1,-2.05) rectangle (9.5,-1.8);
+  \node[font=\tiny,anchor=west] at (9.6,-1.925) {Aprendizado de máquina};
 \end{tikzpicture}
-\caption{As políticas escolhem a ação, e a engine resolve seus efeitos.}
+\caption{Encaixe das políticas de regra e de aprendizado por reforço na resolução de cada lance.}
 \label{fig:policy-flow}
 \end{figure}
+
+Ao fim de cada transição, a engine produz a saída que conecta o simulador à interface: um frame completo com a posição dos dez jogadores e da bola e os eventos semânticos ligados àquele instante pelo campo \code{iteration} (Figura~\ref{fig:frame-event}).
 
 \begin{figure}[H]
 \centering
 \begin{minipage}[t]{0.55\textwidth}
 \vspace{0pt}
 \centering
-\begin{tikzpicture}[x=1.15cm,y=0.85cm]
-  \draw[thick] (0,0) rectangle (7.2,5.2);
-  \draw (3.6,0) -- (3.6,5.2);
-  \draw (3.6,2.6) circle (0.65);
-  \draw[linegray] (0.2,2.6) -- (0.5,2.6);
-  \draw[linegray] (6.7,2.6) -- (7.0,2.6);
-  \foreach \x/\y/\n in {1/1/H1,1/2.4/H2,2/4/H3,2.4/1/H4,3.0/4.3/H5} {
-    \node[draw=ink,circle,fill=gray!15,minimum size=6mm,font=\tiny] at (\x,\y) {\n};
+\begin{tikzpicture}[x=1.12cm,y=0.8cm]
+  \draw[thick] (0,0) rectangle (7.2,5.0);
+  \draw (3.6,0) -- (3.6,5.0);
+  \draw (3.6,2.5) circle (0.65);
+  \draw[linegray] (0.2,2.5) -- (0.5,2.5);
+  \draw[linegray] (6.7,2.5) -- (7.0,2.5);
+  \foreach \x/\y/\n in {1/1/H1,1/2.4/H2,2/3.9/H3,2.4/1/H4,3.0/4.15/H5} {
+    \node[draw=ink,circle,fill=gray!15,minimum size=5.8mm,font=\tiny] at (\x,\y) {\n};
   }
-  \foreach \x/\y/\n in {4.5/1/A1,4.5/2.4/A2,5.4/4/A3,5.9/1/A4,6.2/3.8/A5} {
-    \node[draw=ink,circle,fill=white,minimum size=6mm,font=\tiny] at (\x,\y) {\n};
+  \foreach \x/\y/\n in {4.5/1/A1,4.5/2.4/A2,5.4/3.9/A3,5.9/1/A4,6.2/3.65/A5} {
+    \node[draw=ink,circle,fill=white,minimum size=5.8mm,font=\tiny] at (\x,\y) {\n};
   }
   \fill[ink] (3.3,1.7) circle (2.5pt);
-  \node[font=\tiny,anchor=west] at (0,-0.5) {Cinco jogadores de cada equipe e a bola};
+  \node[font=\tiny,anchor=west] at (0,-0.45) {Cinco jogadores de cada equipe e a bola};
 \end{tikzpicture}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.40\textwidth}
 \vspace{0pt}
 \small
 \textbf{Campos de um evento}\par
-  \begin{tabularx}{\linewidth}{@{}L{2.8cm}Y@{}}
+\begin{tabularx}{\linewidth}{@{}L{2.8cm}Y@{}}
 \toprule
 \textbf{Campo} & \textbf{Conteúdo}\\
 \midrule
@@ -551,32 +546,30 @@ Na API, o campo \code{legendsPolicies} permite escolher a política de cada equi
 \bottomrule
 \end{tabularx}
 \end{minipage}
-\caption{Exemplo esquemático de um frame e os campos principais de um evento.}
+\caption{Estrutura de um frame espacial e dos campos principais de um evento.}
 \label{fig:frame-event}
 \end{figure}
 
-O frame registra um estado completo da quadra. O evento registra uma ocorrência ordenada, e o campo \code{iteration} liga essa ocorrência ao frame correspondente.
-
-\section{Reprodução, comentários, voz e estatísticas}
+\section{Reprodução, narração e estatísticas}
 
 \subsection{Reprodução}
 
-Os controles da reprodução permitem pausar, escolher outro frame e mudar a velocidade. A tela mostra a quadra 2D com o movimento dos jogadores e da bola.
+Quando um usuário abre a tela de uma partida, o frontend consulta primeiro se já existe uma simulação gravada (Figura~\ref{fig:replay-flow}). Se houver, os frames e eventos salvos são carregados diretamente para reprodução; caso contrário, o usuário configura as políticas desejadas e aciona o \code{POST}, que roda a engine uma única vez e persiste o resultado. Durante a exibição na quadra 2D, é possível pausar, avançar ou voltar pela barra de progresso, alterar a velocidade de reprodução e conferir no placar a posse de bola e o modo de decisão de cada equipe.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  block/.style={reportbox,text width=3.1cm,minimum height=10mm},
+  block/.style={reportbox,text width=3.1cm,minimum height=9.5mm},
   decision/.style={diamond,draw=ink,fill=gray!10,align=center,aspect=2,
     text width=2.2cm,font=\scriptsize,inner sep=2pt},
   arr/.style={reportarrow,thick}
 ]
-  \node[block] (get) at (0,1.2) {Consulta\\\shortstack{\code{GET /matches/}\\\code{\{match\_id\}/simulation}}};
-  \node[decision] (exists) at (4.1,1.2) {Resultado\\salvo?};
-  \node[block] (saved) at (8.2,2.3) {Devolve os frames\\guardados};
+  \node[block] (get) at (0,1.15) {Consulta\\\shortstack{\code{GET /matches/}\\\code{\{match\_id\}/simulation}}};
+  \node[decision] (exists) at (4.1,1.15) {Resultado\\salvo?};
+  \node[block] (saved) at (8.2,2.15) {Devolve os frames\\guardados};
   \node[block] (post) at (8.2,0.0) {Solicita execução\\\shortstack{\code{POST /matches/}\\\code{\{match\_id\}/simulation}}};
   \node[block] (run) at (12.2,0.0) {Service chama Adapter\\e persiste via Repository};
-  \node[block] (play) at (12.2,2.3) {Frontend reproduz\\os frames};
+  \node[block] (play) at (12.2,2.15) {Frontend reproduz\\os frames};
   \draw[arr] (get) -- (exists);
   \draw[arr] (exists.north east) to[out=25,in=180]
     node[pos=0.22,above,font=\scriptsize]{Sim} (saved.west);
@@ -586,36 +579,32 @@ Os controles da reprodução permitem pausar, escolher outro frame e mudar a vel
   \draw[arr] (saved) -- (play);
   \draw[arr] (run.north) -- (play.south);
 \end{tikzpicture}
-\caption{A reprodução usa o resultado salvo quando existe. O endpoint POST só roda uma partida sem resultado.}
+\caption{Decisão entre carregar uma simulação persistida ou executar uma nova partida.}
 \label{fig:replay-flow}
 \end{figure}
 
-\subsection{Comentários}
+\subsection{Narração, voz e efeitos sonoros}
 
-Eventos e placar são resumidos para cada trecho da partida. A API pede comentários em português ou inglês ao Pollinations Text API e pode guardar o texto junto à simulação. \cite{pollinations} Se a geração falhar ou não retornar uma frase, a interface usa uma frase de reserva.
+Para acompanhar a animação sem travar a interface, o cliente agrupa trechos de eventos e placar e envia pedidos em lote para \code{/commentary/batch}. O backend verifica primeiro se já há comentários em cache na simulação; caso não haja, solicita as frases em português ou inglês à Pollinations Text API \cite{pollinations} e guarda o retorno no banco. Se o serviço externo falhar ou atrasar, a interface recorre a frases de reserva contextualizadas.
 
-\subsection{Voz e sons}
-
-O serviço converte o texto em fala pela biblioteca \code{edge-tts}, escolhe uma voz conforme o idioma e devolve áudio para o navegador. \cite{edgetts} A interface também gera efeitos de jogada e som ambiente. Narração e sons acompanham a reprodução.
+Com o texto em mãos, cada comentário pode ser narrado em voz alta pelo endpoint \code{/commentary/tts}, que usa \code{edge-tts} \cite{edgetts} para devolver áudio MP3 com voz adequada ao idioma selecionado (com fallback para síntese nativa do navegador). Em paralelo, a própria interface produz efeitos sonoros de cesta, rebote, roubo, falta e ambiente de ginásio sincronizados ao avanço dos frames.
 
 \subsection{Estatísticas}
 
-As estatísticas de equipe contam pontos, arremessos convertidos e tentados, passes, perdas de posse, faltas e rebotes a partir do resumo e dos eventos. O aproveitamento é a razão entre conversões e tentativas. A participação na posse divide os frames em que a equipe tem a bola pelo total de frames com uma equipe identificada na posse.
+Ao terminar de assistir a uma partida, o usuário pode abrir a página de estatísticas, calculada no cliente a partir dos mesmos eventos e frames salvos. No consolidado por equipe, somam-se pontos, arremessos convertidos e tentados, passes, perdas de posse, faltas e rebotes, enquanto o tempo de posse é estimado pela fração de frames em que cada equipe detém a bola.
 
-As estatísticas individuais usam os mesmos eventos. Uma cesta credita assistência ao passador registrado, e um roubo é contado uma vez por defensor e transição, mesmo quando o log inclui tanto perda de posse quanto interceptação. Os destaques incluem cestinha, arremessador, armador, reboteiro, defensor e MVP. O MVP usa a pontuação \code{pontos + 1.2 rebotes + 1.5 assistências + 2 roubos + 0.1 passes completos - 1.5 perdas - 0.4 arremessos errados}. Em caso de empate, a escolha prioriza jogador da equipe vencedora, depois pontos, cestas convertidas e nome.
-
-O mapa de calor agrupa as posições do jogador nos frames, e os marcadores mostram seus arremessos convertidos e errados. A rede de passes conta as ligações direcionadas entre passador e recebedor, ordena pelo número de passes completos e exibe as 16 primeiras, que correspondem às ligações mais frequentes. Os gráficos de placar, liderança e sequências de pontuação usam a ordem dos frames.
+No detalhamento individual, cestas creditam assistência ao último passador registrado e roubos são contabilizados uma única vez por transição (evitando dupla contagem quando há perda e interceptação no mesmo lance). A partir desses números a página elege seis destaques: cestinha, arremessador, armador, reboteiro, defensor e MVP. O MVP combina as contribuições pela fórmula \code{pontos + 1.2 rebotes + 1.5 assistências + 2 roubos + 0.1 passes completos - 1.5 perdas - 0.4 arremessos errados}, desempatando por equipe vencedora, pontos, cestas convertidas e nome. A página também apresenta gráficos de evolução do placar, margem de liderança e sequências de pontuação, um mapa de calor por jogador com marcadores de arremessos convertidos e errados, e a rede de passes exibindo as 16 conexões mais frequentes entre companheiros.
 
 \section{Avaliação das políticas}
 
-A avaliação compara Los Angeles Lakers (mandante) e Boston Celtics (visitante) em 30 simulações, com 400 transições por partida. Nas avaliações de Legends EV e Legends RL, a política escolhida controla os Lakers e a heurística padrão controla os Celtics. O saldo é a pontuação dos Lakers menos a dos Celtics.
+Para comparar o comportamento das três políticas ofensivas dentro da engine, realizamos uma bateria de 30 partidas simuladas entre Los Angeles Lakers (mandante) e Boston Celtics (visitante), com 400 transições por jogo e seeds reservadas (\code{100000} a \code{100029}). No caso base, ambas as equipes usam a heurística padrão; nos demais testes, os Lakers passam a ser controlados por Legends EV ou por Legends RL (modelo PPO treinado por 200 mil passos) enquanto os Celtics mantêm a heurística. A métrica de saldo é a pontuação dos Lakers menos a dos Celtics.
 
 \begin{figure}[H]
 \centering
 \begin{minipage}[t]{0.52\textwidth}
 \vspace{0pt}
 \centering
-\begin{tikzpicture}[x=0.245cm,y=0.92cm]
+\begin{tikzpicture}[x=0.245cm,y=0.88cm]
   \draw[->,thick] (-4,0) -- (17.2,0) node[right,font=\scriptsize]{pts};
   \foreach \v in {-4,0,4,8,12,16} {
     \draw (\v,0.08) -- (\v,-0.08) node[below,font=\scriptsize]{\v};
@@ -639,7 +628,7 @@ A avaliação compara Los Angeles Lakers (mandante) e Boston Celtics (visitante)
 \begin{minipage}[t]{0.45\textwidth}
 \vspace{0pt}
 \centering
-\begin{tikzpicture}[x=0.044cm,y=0.92cm]
+\begin{tikzpicture}[x=0.044cm,y=0.88cm]
   \draw[->,thick] (0,0) -- (108,0) node[right,font=\scriptsize]{\%};
   \foreach \v in {0,25,50,75,100} {
     \draw (\v,0.08) -- (\v,-0.08) node[below,font=\scriptsize]{\v};
@@ -660,17 +649,15 @@ A avaliação compara Los Angeles Lakers (mandante) e Boston Celtics (visitante)
   \node[font=\scriptsize\bfseries] at (50,3.85) {Taxa de vitórias (Lakers)};
 \end{tikzpicture}
 \end{minipage}
-\caption{Saldo médio de pontos e taxa de vitórias dos Lakers em 30 simulações. As linhas tracejadas indicam saldo zero e 50\% de vitórias.}
+\caption{Saldo médio de pontos e taxa de vitórias dos Lakers em 30 simulações contra os Celtics (linhas tracejadas marcam saldo zero e 50\% de vitórias).}
 \label{fig:policy-comparison}
 \end{figure}
 
-Nas condições avaliadas, Legends EV e Legends RL tiveram saldo médio e taxa de vitórias maiores que a heurística. Como a avaliação cobre apenas um confronto e 30 partidas por política, os resultados não permitem concluir como elas se comportariam contra outras equipes.
+Como mostra a Figura~\ref{fig:policy-comparison}, o duelo com heurística dos dois lados fica próximo do equilíbrio ($-0{,}17$ ponto de saldo médio e 14 vitórias em 30 jogos, ou 46,7\%). Ao trocar o ataque dos Lakers para Legends EV, o saldo médio sobe para $+5{,}57$ (20 vitórias, 66,7\%), refletindo a seleção sistemática de jogadas com maior pontuação esperada. Com Legends RL, o ganho é ainda maior: $+13{,}63$ pontos de saldo médio e 29 vitórias em 30 partidas (96,7\%), já que a política aprendida encadeia avanços e passes em múltiplos passos em vez de olhar apenas uma jogada à frente. Vale lembrar, porém, que o teste cobre apenas um confronto e 30 amostras dentro do simulador, não substituindo validação contra jogos reais nem garantindo o mesmo desempenho contra outros elencos.
 
 \section{Testes e como executar o projeto}
 
-O projeto usa \code{uv}, Docker com Docker Compose, Node.js e npm. Na primeira execução, \code{make bootstrap} inicia o PostgreSQL, aplica as migrations e carrega as equipes. A instalação do frontend ocorre separadamente. Depois, \code{make dev} inicia a API e o frontend.
-
-Executar estes comandos em sequência:
+O ambiente de desenvolvimento depende de \code{uv}, Docker com Docker Compose, Node.js e npm. Na primeira execução, os comandos abaixo sobem o PostgreSQL, aplicam as migrations do Alembic, carregam as oito equipes iniciais, instalam as dependências do frontend e iniciam API e interface em paralelo:
 
 \begin{verbatim}
 make bootstrap
@@ -678,7 +665,7 @@ npm --prefix frontend ci
 make dev
 \end{verbatim}
 
-Os testes do backend usam pytest. O frontend tem arquivos de teste em \code{frontend/tests}, mas o \code{package.json} não define um script \code{test}. Esses arquivos importam módulos TypeScript e precisam de um loader que o projeto ainda não configura. O build e o linter verificam a interface:
+Para verificar o código, o backend conta com testes automatizados em \code{pytest}, enquanto o frontend combina checagem de tipos, build de produção, linter (\code{oxlint}) e testes unitários em \code{frontend/tests} (executáveis diretamente com \code{node {-}{-}test} no Node 22+):
 
 \begin{verbatim}
 uv run --extra dev pytest backend/tests
@@ -686,7 +673,7 @@ npm --prefix frontend run build
 npm --prefix frontend run lint
 \end{verbatim}
 
-A pipeline de dados oferece coleta de fontes ou processamento a partir do cache, e o \code{Makefile} também centraliza o treino do modelo PPO e a compilação deste relatório:
+Por fim, o repositório reúne comandos dedicados para atualizar o catálogo (com ou sem nova coleta de rede), retreinar o agente PPO (gravando \code{backend/models/legends-ppo.zip} e seu manifesto) e recompilar este documento em PDF:
 
 \begin{verbatim}
 cd backend && uv run python -m app.data_ingestion
@@ -695,8 +682,8 @@ make train-rl
 make report
 \end{verbatim}
 
-Os dois primeiros comandos coletam ou processam os dados do catálogo. \code{make train-rl} treina o modelo PPO usado por Legends RL, e \code{make report} compila este relatório.
-
+{\small
 \bibliographystyle{unsrt}
 \bibliography{references}
+}
 \end{document}
