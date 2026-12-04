@@ -116,3 +116,27 @@ export function getCompletedTournamentMatch({
 
   return null;
 }
+
+const SEEN_TOURNAMENT_OUTCOME_PREFIX = 'robo-cestinha:seen-tournament-outcome:';
+
+function seenOutcomeKey(sessionHash: string, matchId: string): string {
+  return `${SEEN_TOURNAMENT_OUTCOME_PREFIX}${sessionHash}:${matchId}`;
+}
+
+export function hasSeenTournamentOutcome(sessionHash: string, matchId: string): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return false;
+    return window.sessionStorage.getItem(seenOutcomeKey(sessionHash, matchId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markTournamentOutcomeSeen(sessionHash: string, matchId: string): void {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    window.sessionStorage.setItem(seenOutcomeKey(sessionHash, matchId), '1');
+  } catch {
+    // Ignore storage quota or privacy-mode failures.
+  }
+}

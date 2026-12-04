@@ -11,6 +11,8 @@ import { VictoryOverlay } from '../MatchBroadcast/components/VictoryOverlay/Vict
 import {
   getCompletedTournamentMatch,
   getTournamentOutcomeForSimulation,
+  hasSeenTournamentOutcome,
+  markTournamentOutcomeSeen,
   type TournamentOutcome,
   type TournamentStats,
 } from '../MatchBroadcast/tournamentCelebration';
@@ -58,6 +60,7 @@ export default function BracketTree() {
   const showTournamentResult = useCallback((stats: TournamentStats, outcome: TournamentOutcome) => {
     if (!stats.playerTeamId || tournamentResultRef.current) return;
     tournamentResultRef.current = true;
+    markTournamentOutcomeSeen(stats.simulation.match.sessionHash, stats.simulation.match.matchId);
     setTournamentResult({ stats, outcome });
   }, []);
 
@@ -97,7 +100,14 @@ export default function BracketTree() {
   useEffect(() => {
     const session = activeSession;
     const playerTeamId = session?.teamId;
-    if (status !== 'ready' || !session || !playerTeamId || !completedTournamentMatch || tournamentResultRef.current) {
+    if (
+      status !== 'ready' ||
+      !session ||
+      !playerTeamId ||
+      !completedTournamentMatch ||
+      tournamentResultRef.current ||
+      hasSeenTournamentOutcome(session.sessionHash, completedTournamentMatch.matchId)
+    ) {
       return;
     }
 

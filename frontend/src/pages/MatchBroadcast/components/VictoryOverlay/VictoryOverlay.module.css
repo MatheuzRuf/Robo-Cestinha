@@ -127,6 +127,14 @@
   letter-spacing: 0.03em;
 }
 
+.subtitle {
+  margin: calc(-1 * var(--space-1)) 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .finalScore {
   display: inline-flex;
   align-items: center;

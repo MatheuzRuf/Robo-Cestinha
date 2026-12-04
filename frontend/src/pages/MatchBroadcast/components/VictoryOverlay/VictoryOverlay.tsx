@@ -196,6 +196,11 @@ export function VictoryOverlay({
             ? t('match_broadcast.victory.winner_headline', { team: matchWinner.name })
             : t(`match_broadcast.victory.${tournamentHeadline ?? 'eliminated'}`)}
         </h2>
+        {isTournamentResult ? (
+          <p className={styles.subtitle}>
+            {t('match_broadcast.victory.winner_headline', { team: matchWinner.name })}
+          </p>
+        ) : null}
         <div className={styles.finalScore}>
           <span className={styles.finalScoreTeam}>{homeTeam.abbreviation}</span>
           <strong>
@@ -206,17 +211,23 @@ export function VictoryOverlay({
 
         {trophiesSlot ? <div className={styles.trophies}>{trophiesSlot}</div> : null}
 
-        {kind === 'match-win' ? (
+        {onViewStats || onReplay || onBackToBracket ? (
           <div className={styles.actions}>
-            <Button variant="primary" onClick={onViewStats}>
-              {t('match_broadcast.victory.view_stats')}
-            </Button>
-            <Button variant="outline" onClick={onReplay}>
-              {t('match_broadcast.victory.replay')}
-            </Button>
-            <Button variant="outline" onClick={onBackToBracket}>
-              {t('match_broadcast.victory.back_to_bracket')}
-            </Button>
+            {onViewStats ? (
+              <Button variant="primary" onClick={onViewStats}>
+                {t('match_broadcast.victory.view_stats')}
+              </Button>
+            ) : null}
+            {onReplay ? (
+              <Button variant="outline" onClick={onReplay}>
+                {t('match_broadcast.victory.replay')}
+              </Button>
+            ) : null}
+            {onBackToBracket ? (
+              <Button variant="outline" onClick={onBackToBracket}>
+                {t('match_broadcast.victory.back_to_bracket')}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </motion.div>
