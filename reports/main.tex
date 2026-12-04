@@ -124,35 +124,33 @@ O backend separa o recebimento das requisições, a coordenação dos fluxos e a
 
 \subsection{Frontend}
 
-As páginas montam telas com componentes reutilizáveis, como botões, barras de navegação e modais. Componentes maiores combinam peças menores para formar a quadra com controles e os painéis de estatísticas. TanStack Query busca e atualiza dados e mantém um cache. Os serviços HTTP conectam a aplicação ao backend. Stores em Zustand mantêm informações entre telas, como sessão ativa, identidade do participante e escolhas da chave. Na partida, os frames alimentam a reprodução, que permite pausar, avançar e mudar a velocidade. Eventos e placar dão contexto aos comentários. A voz transforma comentários em fala, e os efeitos sonoros acompanham as jogadas.
+As páginas usam hooks do TanStack Query para buscar ou atualizar dados. O TanStack Query gerencia o carregamento e o cache; os hooks chamam os serviços HTTP, que fazem as requisições ao backend. Stores em Zustand mantêm dados da interface, como a sessão ativa e as escolhas da chave. Na partida, a página entrega os frames à reprodução, que controla a exibição e permite pausar, avançar e mudar a velocidade. Eventos e placar dão contexto aos comentários. Pedidos de comentários e áudio também passam pelos hooks e serviços HTTP.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
   box/.style={reportbox,text width=2.5cm,minimum height=10mm},
-  arr/.style={-{Stealth[length=2.4mm,width=1.8mm]},line width=0.9pt,color=ink},
-  back/.style={-{Stealth[length=2.4mm,width=1.8mm]},line width=0.9pt,dashed,color=ink}
+  arr/.style={-{Stealth[length=2.4mm,width=1.8mm]},line width=0.9pt,color=ink}
 ]
-  \node[box] (pages) at (0,1.0) {\textbf{Páginas}\\Home, Locker,\\chave};
-  \node[box] (query) at (3.5,1.0) {\textbf{TanStack Query}\\consultas, cache\\e atualização};
-  \node[box] (services) at (7.0,1.0) {\textbf{Serviços HTTP}\\chamadas ao backend};
+  \node[box] (stores) at (-3.5,-1.0) {\textbf{Zustand}\\sessão e escolhas\\da chave};
+  \node[box] (pages) at (0,1.0) {\textbf{Páginas}\\Home, Locker, chave\\e partida};
+  \node[box] (query) at (3.5,1.0) {\textbf{Hooks de dados}\\TanStack Query\\cache e carregamento};
+  \node[box] (services) at (7.0,1.0) {\textbf{Serviços HTTP}\\requisições ao backend};
   \node[box] (api) at (10.5,1.0) {\textbf{API FastAPI}};
-  \node[box] (components) at (0,-1.0) {\textbf{Componentes}\\básicos e compostos};
-  \node[box] (stores) at (3.5,-1.0) {\textbf{Stores}\\sessão e chave\\Zustand};
-  \node[box] (replay) at (7.0,-1.0) {\textbf{Reprodução}\\frames e controles};
-  \node[box] (commentary) at (10.5,-1.0) {\textbf{Comentários}\\frase de reserva};
-  \node[box] (voice) at (14.0,-1.0) {\textbf{Voz e som}\\TTS e efeitos};
+  \node[box] (components) at (0,-1.0) {\textbf{Componentes}\\quadra e painéis};
+  \node[box] (replay) at (3.5,-1.0) {\textbf{Reprodução}\\frames e controles};
+  \node[box] (commentary) at (7.0,-1.0) {\textbf{Comentários}\\eventos e placar};
+  \node[box] (voice) at (10.5,-1.0) {\textbf{Voz e som}\\TTS e efeitos};
   \draw[arr] (pages) -- (query);
   \draw[arr] (query) -- (services);
   \draw[arr] (services) -- (api);
   \draw[arr] (pages) -- (components);
-  \draw[arr] (pages) -- (stores);
-  \draw[back] (api.south) -- (replay.north east);
+  \draw[<->,line width=0.8pt,color=ink] (pages.south west) -- (stores.north east);
+  \draw[arr] (components) -- (replay);
   \draw[arr] (replay) -- (commentary);
   \draw[arr] (commentary) -- (voice);
-  \draw[back] (commentary.north) -- (api.south);
 \end{tikzpicture}
-  \caption{Frontend. Os frames alimentam a reprodução. Comentários podem usar frases de reserva.}
+  \caption{As páginas usam hooks do TanStack Query, que chamam os serviços HTTP. A página da partida entrega os frames à reprodução; as respostas da API retornam pelo mesmo caminho.}
 \label{fig:frontend-architecture}
 \end{figure}
 
@@ -240,7 +238,7 @@ A criação da sessão também gera a chave inicial. O proprietário compartilha
 
 Até oito participantes podem reservar as oito equipes disponíveis na chave. O navegador guarda a identidade de cada pessoa e envia seu ID nos pedidos que precisam confirmar a participação.
 
-A chave é o torneio eliminatório associado à sessão. O setup gera os jogos iniciais no mesmo fluxo que cria a sessão, usando as oito equipes carregadas no banco, e liga as partidas seguintes pelos vencedores. Em cada confronto pronto da chave, a interface permite alternar a política ofensiva de cada equipe entre a heurística padrão, Legends por valor esperado (\code{legends\_ev}) e Legends PPO (\code{legends\_rl}), bem como iniciar a simulação rápida ou abrir a transmissão 2D. Ao fim da eliminação ou do torneio, a interface exibe um resumo de vitória ou eliminação para a equipe do participante.
+A chave é o torneio eliminatório associado à sessão. O setup gera os jogos iniciais no mesmo fluxo que cria a sessão, usando as oito equipes carregadas no banco, e liga as partidas seguintes pelos vencedores. Em cada confronto, a interface permite escolher a política ofensiva de cada equipe: heurística, Legends EV (\code{legends\_ev}) ou Legends RL (\code{legends\_rl}). Também é possível iniciar uma simulação rápida ou assistir à partida em 2D. Ao fim, a interface informa se a equipe do participante venceu ou foi eliminada.
 
 \begin{figure}[H]
 \centering
@@ -374,7 +372,7 @@ Os IDs de equipe e jogador dentro dos eventos são valores do log. As partidas s
 
 \section{Engine e políticas}
 
-Na execução por transições usada pela API, a partida avança uma ação atômica por vez sobre uma grade espacial discreta de $15 \times 7$ células (105 posições), mapeada linearmente para as dimensões oficiais da quadra de $94 \times 50$ pés (com aros em $(0,3)$ e $(14,3)$). \emph{Legends} designa as políticas alternativas de decisão ofensiva configuradas individualmente para cada lado da partida. A heurística é a política padrão. O \code{MatchRunner} prepara o estado inicial, conduz as transições (incluindo reposições pós-cesta em duas etapas, \code{kickoff} e \code{inbound\_pass}, além de prorrogação por morte súbita em caso de empate) e registra frames e eventos. A \code{StateMachine} consulta a política ativa, resolve seus efeitos e reposiciona os jogadores sem a bola via espaçamento ofensivo, marcação individual e proteção de aro sem colisões. \code{ActionPolicy} é o contrato comum das políticas; seu método \code{decide} retorna a ação, o alvo do passe ou a direção do movimento.
+Na execução usada pela API, a partida avança ação por ação em uma grade de $15 \times 7$ células, mapeada para uma quadra de $94 \times 50$ pés. Cada equipe pode usar a heurística, Legends EV ou Legends RL; a heurística é a opção padrão. O \code{MatchRunner} prepara a partida e registra frames e eventos. A \code{StateMachine} consulta a política escolhida e resolve as ações. Todas as políticas seguem o contrato \code{ActionPolicy}: o método \code{decide} retorna a ação, o alvo do passe ou a direção do movimento.
 
 \begin{figure}[H]
 \centering
@@ -392,7 +390,7 @@ Na execução por transições usada pela API, a partida avança uma ação atô
   \draw[flow] (machine) -- (contract);
   \node[policy] (heuristic) at (2.2,-0.45) {Heurística};
   \node[policy] (expected) at (6.2,-0.45) {Legends por valor esperado};
-  \node[policy] (ppo) at (10.2,-0.45) {Legends PPO};
+  \node[policy] (ppo) at (10.2,-0.45) {Legends RL (PPO)};
   \draw[thin] (contract.south) -- (9,0.15);
   \draw[thin] (2.2,0.15) -- (10.2,0.15);
   \draw[choice] (2.2,0.15) -- (heuristic.north);
@@ -468,15 +466,15 @@ O atributo de arremesso também entra na conversão (\code{shot\_make\_probabili
 
 Legends por valor esperado também força o arremesso quando restam dois segundos no relógio de posse. Nas demais situações, aplica a regra \code{can\_shoot\_from\_position}, que restringe arremessos a partir do campo de defesa (antes da linha do meio da quadra), liberando-os apenas com até 2 segundos no relógio de posse, nos 10 segundos finais do período ou em \emph{clutch time}. Quando o arremesso é permitido, compara seu valor esperado com o passe para o colega de maior valor esperado e o melhor movimento legal. O valor de cada arremesso (\code{expected\_shot\_points}) é a pontuação possível multiplicada por \code{shot\_make\_probability} com o mesmo ajuste quadrático de distância da resolução. O valor do passe é reduzido por uma estimativa baseada na taxa de perda do passador e na média de roubos dos defensores, limitada entre 4\% e 35\%. O movimento recebe desconto semelhante pela chance de desarme, limitada entre 3\% e 25\%. A política escolhe a opção de maior valor e sorteia em caso de empate.
 
-Essa consistência entre \code{expected\_shot\_points}, \code{can\_shoot\_from\_position} e a resolução física da engine impede que Legends desperdice posses com arremessos improváveis do campo de defesa, concentrando as finalizações dentro do alcance efetivo de pontuação.
-
 Na execução da ação, um passe pode ser interceptado por um defensor a até 0,72 células da linha entre passador e recebedor. Uma obstrução direta a até 0,45 células aumenta o risco, pois o defensor ocupa a trajetória. No movimento, um passo legal aproxima o portador da cesta. A marcação a até 1,05 células pode provocar desarme. Quando não há passo legal, a heurística usa uma ação parada que pode gerar falta com chance-base de 8\%, sem encerrar a posse. A cada segundo em quadra, a stamina cai 0,0005, até o piso de 0,20 que mantém um mínimo de resistência. O portador da bola recebe multiplicador de esforço 1,35 para representar o gasto maior durante a ação. Após um erro, os dez jogadores disputam o rebote, com prioridade para quem está a até 4,25 células do aro. O peso combina a habilidade \code{0.04 + rebound\_rate}, que mantém uma chance-base para cada jogador, com a proximidade \code{1 / (0.5 + dist**2.2)}. A defesa recebe multiplicador 2,4, que aumenta sua chance de recuperar a bola. Se ninguém estiver no raio de disputa, a engine considera os jogadores mais próximos do aro. Quando a equipe atacante recupera o rebote, mantém a posse e recebe até 14 segundos no relógio de arremesso, reduzidos pelo tempo restante do quarto. Esse reset dá uma segunda tentativa com menos tempo que uma posse nova.
 
-\subsection{PPO}
+\subsection{Aprendizado por reforço (PPO)}
 
-Nós treinamos o PPO fora das partidas da aplicação (\code{make train-rl}, 200.000 passos em \code{LegendsPossessionEnv} com \code{MlpPolicy}, \code{n\_steps=512} e \code{batch\_size=64}). O estado tem 66 valores: seis de relógio e placar, sete para cada um dos cinco atacantes (com coordenada horizontal canônica voltada à cesta atacada) e cinco para cada um dos cinco defensores. A recompensa é a variação pura do saldo de pontos do time controlado entre decisões, sem bônus artificiais; o ambiente avança automaticamente transições de reposição (\code{kickoff} e \code{inbound}) e posses adversárias entre decisões do agente. A política escolhe entre 13 ações: um arremesso, quatro passes para colegas em quadra e oito direções de movimento. Uma máscara restringe a escolha às ações legais no estado, aplicando \code{can\_shoot\_from\_position} ao arremesso e filtrando movimentos ocupados ou que se afastam do aro. O modelo usa \code{MaskablePPO}, uma versão do PPO que aceita essa máscara. \cite{schulman2017ppo,maskableppo}
+Legends RL usa uma política PPO treinada fora das partidas, com o comando \code{make train-rl}. O treinamento usado nesta avaliação teve 200 mil passos. O estado reúne 66 valores sobre o relógio, o placar e as posições e atributos dos jogadores. A recompensa corresponde à variação do saldo de pontos da equipe controlada entre decisões.
 
-Na execução via API, o campo \code{legendsPolicies} permite combinar de forma independente heurística, \code{legends\_ev} e \code{legends\_rl} entre mandante e visitante (registrando \code{heuristic-v1}, \code{legends-ev-v1}, \code{legends-ppo-v1} ou \code{legends-mixed-v1}). O servidor carrega por padrão o artefato versionado \code{backend/models/legends-ppo.zip} (sobrescrevível por \code{LEGENDS\_MODEL\_PATH}); caso o arquivo não exista, uma seleção \code{legends\_rl} recorre automaticamente a Legends por valor esperado.
+O agente escolhe entre 13 ações: arremessar, passar para um dos quatro colegas em quadra ou mover-se em uma de oito direções. Uma máscara limita a escolha às ações permitidas no estado atual. O modelo usa \code{MaskablePPO}, uma versão do PPO que aceita essa máscara. \cite{schulman2017ppo,maskableppo}
+
+Na API, o campo \code{legendsPolicies} permite escolher a política de cada equipe de forma independente: heurística, \code{legends\_ev} ou \code{legends\_rl}. Quando o modelo de Legends RL não está disponível, o sistema usa Legends EV como alternativa.
 
 \begin{figure}[H]
 \centering
@@ -492,7 +490,7 @@ Na execução via API, o campo \code{legendsPolicies} permite combinar de forma 
   \node[box] (choose) at (3.2,1) {\code{ActionPolicy}\\Strategy};
   \node[rule] (heur) at (6.4,2.2) {\textbf{REGRA}\\Heurística};
   \node[rule] (ev) at (6.4,0.5) {\textbf{REGRA}\\Legends por valor esperado};
-  \node[ml] (ppo) at (6.4,-1.2) {\textbf{APRENDIZADO DE MÁQUINA}\\Legends PPO};
+  \node[ml] (ppo) at (6.4,-1.2) {\textbf{APRENDIZADO DE MÁQUINA}\\Legends RL (PPO)};
   \node[box] (mask) at (9.7,-1.2) {Máscara de ações\\legais};
   \node[box] (action) at (9.7,1) {Ação escolhida};
   \node[box] (update) at (13.0,1) {Engine atualiza\\estado e resultado};
@@ -575,13 +573,15 @@ Os controles da reprodução permitem pausar, escolher outro frame e mudar a vel
 ]
   \node[block] (get) at (0,1.2) {Consulta\\\shortstack{\code{GET /matches/}\\\code{\{match\_id\}/simulation}}};
   \node[decision] (exists) at (4.1,1.2) {Resultado\\salvo?};
-  \node[block] (saved) at (8.2,2.3) {Sim: devolve os\\frames guardados};
-  \node[block] (post) at (8.2,0.0) {Não: pede execução\\\shortstack{\code{POST /matches/}\\\code{\{match\_id\}/simulation}}};
+  \node[block] (saved) at (8.2,2.3) {Devolve os frames\\guardados};
+  \node[block] (post) at (8.2,0.0) {Solicita execução\\\shortstack{\code{POST /matches/}\\\code{\{match\_id\}/simulation}}};
   \node[block] (run) at (12.2,0.0) {Service chama Adapter\\e persiste via Repository};
   \node[block] (play) at (12.2,2.3) {Frontend reproduz\\os frames};
   \draw[arr] (get) -- (exists);
-  \draw[arr] (exists.east) -- node[above,font=\scriptsize]{sim} (saved.west);
-  \draw[arr] (exists.south east) -- node[below,font=\scriptsize]{não} (post.west);
+  \draw[arr] (exists.north east) to[out=25,in=180]
+    node[pos=0.22,above,font=\scriptsize]{Sim} (saved.west);
+  \draw[arr] (exists.south east) to[out=-25,in=180]
+    node[pos=0.22,below,font=\scriptsize]{Não} (post.west);
   \draw[arr] (post) -- (run);
   \draw[arr] (saved) -- (play);
   \draw[arr] (run.north) -- (play.south);
@@ -608,23 +608,7 @@ O mapa de calor agrupa as posições do jogador nos frames, e os marcadores most
 
 \section{Avaliação das políticas}
 
-A avaliação compara Los Angeles Lakers (mandante, sob a política avaliada) e Boston Celtics (visitante, sob a heurística padrão) em 30 simulações com seeds reservadas (\code{100000} a \code{100029}) e 400 transições por partida, registradas no manifesto \code{backend/models/legends-ppo.json}. O saldo é a pontuação dos Lakers menos a dos Celtics. A tabela e o gráfico comparativo resumem os resultados obtidos após a restrição de arremessos no campo de defesa, o decaimento quadrático além do arco de três pontos e o retreinamento do modelo PPO.
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabularx}{0.92\textwidth}{@{}L{5.3cm}YY@{}}
-\toprule
-\textbf{Política} & \textbf{Saldo médio (LAL $-$ BOS)} & \textbf{Vitórias dos Lakers}\\
-\midrule
-Heurística (\code{heuristic-v1}) & $-0{,}17$ & 14 de 30 (46,7\%)\\
-Legends EV (\code{legends-ev-v1}) & $+5{,}57$ & 20 de 30 (66,7\%)\\
-Legends PPO (\code{legends-ppo-v1}) & $+13{,}63$ & 29 de 30 (96,7\%)\\
-\bottomrule
-\end{tabularx}
-\caption{Resultados da avaliação por política em 30 partidas simuladas (\code{LAL} vs. \code{BOS}, 400 transições).}
-\label{tab:policy-results}
-\end{table}
+A avaliação compara Los Angeles Lakers (mandante) e Boston Celtics (visitante) em 30 simulações, com 400 transições por partida. Nas avaliações de Legends EV e Legends RL, a política escolhida controla os Lakers e a heurística padrão controla os Celtics. O saldo é a pontuação dos Lakers menos a dos Celtics.
 
 \begin{figure}[H]
 \centering
@@ -632,7 +616,6 @@ Legends PPO (\code{legends-ppo-v1}) & $+13{,}63$ & 29 de 30 (96,7\%)\\
 \vspace{0pt}
 \centering
 \begin{tikzpicture}[x=0.245cm,y=0.92cm]
-  % Eixo de -4 a +16
   \draw[->,thick] (-4,0) -- (17.2,0) node[right,font=\scriptsize]{pts};
   \foreach \v in {-4,0,4,8,12,16} {
     \draw (\v,0.08) -- (\v,-0.08) node[below,font=\scriptsize]{\v};
@@ -641,17 +624,12 @@ Legends PPO (\code{legends-ppo-v1}) & $+13{,}63$ & 29 de 30 (96,7\%)\\
 
   \node[anchor=east,font=\scriptsize] at (-4.3,3) {Heurística};
   \node[anchor=east,font=\scriptsize] at (-4.3,2) {Legends EV};
-  \node[anchor=east,font=\scriptsize] at (-4.3,1) {Legends PPO};
+  \node[anchor=east,font=\scriptsize] at (-4.3,1) {Legends RL};
 
-  % Heuristica: -0.17
   \draw[thick,fill=gray!20] (-0.17,2.72) rectangle (0,3.28);
   \node[anchor=west,font=\scriptsize] at (0.4,3) {$-0{,}17$};
-
-  % Legends EV: +5.57
   \draw[thick,fill=gray!35] (0,1.72) rectangle (5.57,2.28);
   \node[anchor=west,font=\scriptsize] at (5.95,2) {$+5{,}57$};
-
-  % Legends PPO: +13.63
   \draw[thick,fill=ink!75] (0,0.72) rectangle (13.63,1.28);
   \node[anchor=west,font=\scriptsize] at (14.0,1) {$+13{,}63$};
 
@@ -662,7 +640,6 @@ Legends PPO (\code{legends-ppo-v1}) & $+13{,}63$ & 29 de 30 (96,7\%)\\
 \vspace{0pt}
 \centering
 \begin{tikzpicture}[x=0.044cm,y=0.92cm]
-  % Eixo de 0 a 100%
   \draw[->,thick] (0,0) -- (108,0) node[right,font=\scriptsize]{\%};
   \foreach \v in {0,25,50,75,100} {
     \draw (\v,0.08) -- (\v,-0.08) node[below,font=\scriptsize]{\v};
@@ -671,28 +648,23 @@ Legends PPO (\code{legends-ppo-v1}) & $+13{,}63$ & 29 de 30 (96,7\%)\\
 
   \node[anchor=east,font=\scriptsize] at (-3,3) {Heur.};
   \node[anchor=east,font=\scriptsize] at (-3,2) {EV};
-  \node[anchor=east,font=\scriptsize] at (-3,1) {PPO};
+  \node[anchor=east,font=\scriptsize] at (-3,1) {RL};
 
-  % Heuristica: 46.7%
   \draw[thick,fill=gray!20] (0,2.72) rectangle (46.7,3.28);
   \node[anchor=west,font=\scriptsize] at (49,3) {46,7\%};
-
-  % Legends EV: 66.7%
   \draw[thick,fill=gray!35] (0,1.72) rectangle (66.7,2.28);
   \node[anchor=west,font=\scriptsize] at (69,2) {66,7\%};
-
-  % Legends PPO: 96.7%
   \draw[thick,fill=ink!75] (0,0.72) rectangle (96.7,1.28);
   \node[anchor=west,font=\scriptsize] at (99,1) {96,7\%};
 
   \node[font=\scriptsize\bfseries] at (50,3.85) {Taxa de vitórias (Lakers)};
 \end{tikzpicture}
 \end{minipage}
-\caption{Comparação de saldo médio e taxa de vitórias nas 30 simulações do manifesto \code{legends-ppo.json}. As linhas tracejadas marcam saldo zero e 50\% de vitórias.}
+\caption{Saldo médio de pontos e taxa de vitórias dos Lakers em 30 simulações. As linhas tracejadas indicam saldo zero e 50\% de vitórias.}
 \label{fig:policy-comparison}
 \end{figure}
 
-Observa-se uma progressão clara entre as três políticas. Com a heurística padrão em ambos os lados, o confronto permanece equilibrado (saldo médio de $-0{,}17$ e 46,7\% de vitórias). Ao ativar Legends por valor esperado para os Lakers, o saldo médio sobe para $+5{,}57$ e a taxa de vitórias chega a 66,7\%, refletindo a escolha analítica de jogadas de maior pontuação esperada com desconto de distância e risco de perda de bola. O modelo Legends PPO supera ambas as abordagens, alcançando $+13{,}63$ pontos de saldo médio e 29 vitórias em 30 partidas (96,7\%), pois otimiza sequências de vários passos (avanço, passe e finalização dentro do arco efetivo) sob a máscara de ações legais.
+Nas condições avaliadas, Legends EV e Legends RL tiveram saldo médio e taxa de vitórias maiores que a heurística. Como a avaliação cobre apenas um confronto e 30 partidas por política, os resultados não permitem concluir como elas se comportariam contra outras equipes.
 
 \section{Testes e como executar o projeto}
 
@@ -723,23 +695,7 @@ make train-rl
 make report
 \end{verbatim}
 
-O primeiro comando consulta as fontes externas se os arquivos brutos não estiverem no cache; o segundo deriva os arquivos processados a partir de um cache local já completo. \code{make train-rl} treina o modelo \code{MaskablePPO} e atualiza \code{backend/models/legends-ppo.\{zip,json\}}, e \code{make report} compila \code{reports/main.tex} em \code{reports/main.pdf}.
-
-\section{Limitações}
-
-Algumas regras do basquete são simplificadas. Os atributos dos jogadores influenciam as jogadas, enquanto o Adapter fornece valores fixos para as estatísticas agregadas das equipes.
-
-As políticas foram avaliadas em um confronto e com uma amostra pequena. A avaliação não foi comparada com partidas reais, portanto o comportamento com outras equipes permanece desconhecido.
-
-Comentários e síntese de voz dependem de serviços externos. A API retorna os frames depois do fim da simulação e não oferece transmissão incremental. A identidade dos participantes fica no navegador, sem autenticação externa.
-
-O resumo estatístico não registra duração por quarto, tocos nem minutos jogados. Por isso, a evolução do placar usa a ordem dos frames. O MVP é um destaque calculado pelo simulador, sem status de prêmio oficial ou votação.
-
-\section{Decisões e dificuldades do projeto}
-
-Passamos semanas discutindo como treinar modelos para prever as ações dos jogadores, como passes, arremessos e bloqueios. Percebemos que essa etapa poderia travar o restante do projeto. No início, também cogitamos bloqueios. Eles ficaram fora do conjunto de ações do PPO.
-
-O frontend ficou desconectado do backend por bastante tempo. Nesse período, usamos respostas simuladas para testar os fluxos. A integração foi o desafio mais longo: alinhamos IDs do catálogo e do banco, convertendo posições para coordenadas da quadra e definindo os dados de evento e frame para a reprodução. Depois retomamos o aprendizado por reforço com o PPO para decisões ofensivas.
+Os dois primeiros comandos coletam ou processam os dados do catálogo. \code{make train-rl} treina o modelo PPO usado por Legends RL, e \code{make report} compila este relatório.
 
 \bibliographystyle{unsrt}
 \bibliography{references}
