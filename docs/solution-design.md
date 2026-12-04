@@ -1,5 +1,21 @@
 # Robô Cestinha — Solution Design
 
+> **Historical design artifact (superseded by implemented architecture).**
+> This document captures the initial multiplayer architecture plan. For the
+> currently implemented architecture, endpoints, and 8-table schema, see
+> [`docs/ARCHITECTURE.md`](ARCHITECTURE.md),
+> [`docs/api-contract.md`](api-contract.md), and
+> [`backend/openapi.yaml`](../backend/openapi.yaml).
+>
+> Key differences in the shipped implementation:
+> - Matches are **pre-simulated deterministically** (`POST /matches/{match_id}/simulation`),
+>   persisted in `match_simulations`, `match_events`, and `match_frame_chunks`,
+>   and replayed via `GET /matches/{match_id}/simulation` rather than streamed over SSE.
+> - Team selection lives at `/team/{session_hash}/team-locker` and
+>   `/team/{session_hash}/team-locker/claim`, and AI commentary is served/cached
+>   via `POST /commentary/batch` (stored on `match_simulations.commentaries`) plus
+>   neural voice synthesis at `POST /commentary/tts`.
+
 Planning artifact covering the data model, session/tournament mechanics, and streaming architecture for the multiplayer basketball tournament app.
 
 ---

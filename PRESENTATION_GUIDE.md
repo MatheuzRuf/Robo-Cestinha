@@ -1,9 +1,9 @@
 # Robô Cestinha — Complete Repository & Presentation Study Guide
 
-> [!IMPORTANT]
-> **Watch Out for Outdated Docs!**
-> `README.md`, `docs/ARCHITECTURE.md`, and `slideshow/full-repo/` were written at earlier milestones and say the frontend is "mock-powered", there is "no ML", "LLM narration is not started", and there is "no test suite". **All of those are outdated.**
-> This guide is verified directly against the **current codebase** and **`reports/main.tex` (Dec 2026)** so everything you present tomorrow is 100% accurate.
+> [!NOTE]
+> **Verified Against Current Codebase (Dec 2026)**
+> All documentation (`README.md`, `docs/*`, `backend/openapi.yaml`, `reports/main.tex` / `reports/main.pdf`) and this study guide have been synchronized with the current repository (including per-side Legends EV/RL selection, backcourt shot gating, quadratic 3PT range decay, and the retrained `legends-ppo.zip` model).
+> *(Note: `slideshow/full-repo/` remains an earlier milestone slide deck.)*
 
 ---
 
@@ -207,9 +207,10 @@ After every normal/inbound transition, `reposition_players()` moves all 9 non-ha
 4. **Shot Make Probability (`shot_make_probability`)**:
    - Base = `three_pt_pct` if `dist_ft >= 23.75` else `two_pt_pct`.
    - **Paint bonus**: `<= 10 ft` adds `+0.04` (cap `0.78`).
-   - **Deep heave decay**: `> 30 ft` multiplies by `max(0.12, 1.0 - (dist_ft - 30.0) / 22.0)` (floor `0.04`).
-   - **Fatigue penalty**: if `current_stamina < 0.40`, subtracts `(0.40 - current_stamina) * 0.25`.
-   - **Clutch modifier**: in `quarter >= 4` and `|score_diff| <= 5`, adds `(clutch_factor - 0.5) * 0.12` (clamped `[0.10, 0.95]`).
+   - **Quadratic range decay**: beyond the 3-point arc (`dist_ft > 23.75 ft`), multiplies by `max(0.08, 1.0 - ((dist_ft - 23.75) / 22.0) ** 2)` (floor `0.04`), penalizing deep heaves in both shot resolution and `LegendsPolicy` EV evaluation.
+   - **Backcourt shot gating (`can_shoot_from_position`)**: `LegendsPolicy` and the PPO `action_mask` disallow backcourt shots (before midcourt) unless `shot_clock <= 2.0s`, `game_clock <= 10.0s`, or `is_clutch_time`.
+   - **Fatigue penalty**: if `current_stamina < 0.40`, subtracts `(0.40 - current_stamina) * 0.25` (floor `0.15`, or `0.03` beyond `30 ft`).
+   - **Clutch modifier (`is_clutch_time`)**: in `quarter >= 4` and final 5 minutes (`game_clock_remaining <= 300.0s`), adds `(clutch_factor - 0.5) * 0.12` (clamped `[0.10, 0.95]`).
    - *(Note: defender proximity and `block_rate` are NOT factored into shot probability yet.)*
 
 5. **Rebounds (`resolve_rebound`)**:
@@ -232,8 +233,8 @@ After every normal/inbound transition, `reposition_players()` moves all 9 non-ha
 | Policy Class | Version Tag | How It Decides |
 |---|---|---|
 | `HeuristicPolicy` | `heuristic-v1` | Stochastic rule-based basketball heuristics (`heuristics.py`). Default for normal teams. |
-| `LegendsPolicy` | `legends-ev-v1` | **1-step Analytical Expected Value (EV)**: computes `E[pts]` for `SHOOT`, every `PASS` (`E[pts_mate] * (1 - P_TO)`), and every legal `MOVE` (`E[pts_moved] * (1 - P_strip)`), and picks the argmax! Active when Legends is toggled and `LEGENDS_MODEL_PATH` is unset. |
-| `TrainedLegendsPolicy` | `legends-ppo-v1` | Offline-trained **`sb3_contrib.MaskablePPO`** neural policy loaded from `backend/models/legends-ppo.zip` when `LEGENDS_MODEL_PATH` is set (cached via `@lru_cache`, deterministic inference). |
+| `LegendsPolicy` | `legends-ev-v1` | **1-step Analytical Expected Value (EV)**: computes range-aware `E[pts]` for `SHOOT` (when `can_shoot_from_position` holds), best `PASS` (`E[pts_mate] * (1 - P_TO)`), and best legal `MOVE` (`E[pts_moved] * (1 - P_strip)`), and picks the argmax. Selected via `legends_ev` in the Bracket Tree (or fallback if RL model ZIP is absent). |
+| `TrainedLegendsPolicy` | `legends-ppo-v1` | Offline-trained **`sb3_contrib.MaskablePPO`** neural policy loaded by default from `backend/models/legends-ppo.zip` (overrideable via `LEGENDS_MODEL_PATH`, cached via `@lru_cache`, deterministic inference). Selected per side via `legends_rl`; mixing EV and RL across sides records `legends-mixed-v1`. |
 
 ### RL Formulation (`LegendsPossessionEnv` — Gymnasium)
 - **Observation Space (`Box(66,)`, float32)**: Canonicalized so the attacking hoop is **always** at `x_norm = 1.0` (works identically whether playing Home or Away!):
@@ -243,24 +244,25 @@ After every normal/inbound transition, `reposition_players()` moves all 9 non-ha
   - **25 Defender features** (`5 × 5`): `x_norm, y_norm, steal_rate, block_rate, foul_rate` for each of the 5 defenders.
   - Total = `6 + 7 + 28 + 25 = 66` floats.
 - **Action Space (`Discrete(13)`) with Action Masking**:
-  - `0`: `SHOOT` (always legal)
+  - `0`: `SHOOT` — masked by `can_shoot_from_position` (always legal in frontcourt; in backcourt only under desperation `<=2s`, final `10s`, or clutch time)
   - `1..4`: `PASS` to teammates `0..3`
   - `5..12`: `MOVE` in 8 compass directions (`N, NE, E, SE, S, SW, W, NW`) — masked `True` **only** if unoccupied and strictly closer to the target rim.
-  - **Why MaskablePPO?** Standard PPO wastes exploration trying illegal moves (out-of-bounds, occupied cells, stepping backward). MaskablePPO zeroes out illegal logits before sampling!
+  - **Why MaskablePPO?** Standard PPO wastes exploration trying illegal moves (out-of-bounds, occupied cells, stepping backward, unforced backcourt heaves). MaskablePPO zeroes out illegal logits before sampling!
 - **Reward Function (Zero Artificial Shaping)**:
   $$r_t = (\text{own\_score}_{t+1} - \text{opp\_score}_{t+1}) - (\text{own\_score}_t - \text{opp\_score}_t)$$
-  When the controlled team loses possession, the environment automatically steps the opponent's heuristic transitions until possession returns, so turnovers/misses naturally incur `-2`/`-3` downstream penalty when the opponent scores.
-- **Training**: `200,000` timesteps, `MlpPolicy`, `n_steps=512`, `batch_size=64`, LAL vs BOS, saved as a PyTorch/SB3 `.zip` archive.
+  When the controlled team loses possession (or enters `pending_kickoff` / `awaiting_inbound` resets), the environment automatically advances baseline transitions until the controlled team has a live offensive decision again, so turnovers/misses naturally incur `-2`/`-3` downstream penalty when the opponent scores.
+- **Training**: `make train-rl` (`200,000` timesteps, `MlpPolicy`, `n_steps=512`, `batch_size=64`, LAL vs BOS, saved to `backend/models/legends-ppo.zip` + `legends-ppo.json`).
 
-### Benchmark Results (Important Nuance to Know for Q&A!)
-There are **two** evaluation tables in the repo — both test 30 fixed-seed LAL vs BOS games, just flipping which team uses Legends:
+### Benchmark Results (`backend/models/legends-ppo.json` & `reports/main.tex` Table 3)
+Evaluated across **30 held-out seeds (`100000..100029`)**, **400 transitions/match**, **Lakers (Home)** controlled by the evaluated policy vs **Celtics (Away)** using default heuristics:
 
-| Source | Which Side Uses Legends? | Heuristic Mean Margin (`LAL - BOS`) | Legends EV Mean Margin & Win Rate | Legends PPO Mean Margin & Win Rate |
-|---|---|---|---|---|
-| [legends-ppo.json](backend/models/legends-ppo.json) (400 iters) | **Lakers (Home)** | `+1.20` (LAL 15/30 = 50.0%) | **`+18.97`** (LAL 26/30 = **86.7%**) | **`+23.07`** (LAL 26/30 = **86.7%**) |
-| [reports/main.tex](reports/main.tex) Table 1 | **Celtics (Away)** | `+1.00` (LAL 16/30 = 53.3%) | **`-17.03`** (BOS 28/30 = **93.3%**) | **`-17.40`** (BOS 29/30 = **96.7%**) |
+| Policy | Version | Mean Score Margin (`LAL - BOS`) | Lakers Win Rate |
+|---|---|---:|---:|
+| **Heuristic (Baseline)** | `heuristic-v1` | **`-0.17`** | `14 / 30` (`46.7%`) |
+| **Legends EV (Analytical)** | `legends-ev-v1` | **`+5.57`** | `20 / 30` (`66.7%`) |
+| **Legends PPO (Trained RL)** | `legends-ppo-v1` | **`+13.63`** | **`29 / 30` (`96.7%`)** |
 
-**Key takeaway for your presentation**: Both Legends policies crush the default heuristic (~17–23 pt swing, 87–97% win rate), while **EV and PPO perform very similarly** because the 1-step EV model already exploits the exact shooting/turnover math of the engine (and the engine has limited multi-step defensive complexity like help defense or shot contesting).
+**Key takeaway for your presentation**: Once range-aware quadratic 3PT decay, backcourt shot gating (`can_shoot_from_position`), and kickoff/inbound-aware RL episodes were aligned across the engine, **a clean performance hierarchy emerged**: Heuristic plays roughly even (`-0.17`), 1-step analytical Legends EV gains `+5.57` (`66.7%` wins), and **Legends MaskablePPO reaches `+13.63` (`96.7%` wins)** by learning multi-step offensive positioning and passing sequences beyond 1-step greedy EV!
 
 ---
 
@@ -484,8 +486,8 @@ Rather than firing expensive LLM calls frame-by-frame during playback, the app u
 
 Being transparent about trade-offs and knowing the exact code behind them will impress professors in a university defense:
 
-### Q1: *"Why didn't your PPO Reinforcement Learning agent clearly outperform the simple Expected-Value (EV) Legends baseline?"*
-- **Answer**: In our 30-game LAL vs. BOS benchmark, both Legends EV and Legends PPO crush the default heuristic (~17–23 pt margin, 87–97% win rate), with very similar performance between EV and PPO. Why? Because the current engine has **no defender shot-contest penalty, no blocks, and no multi-step tactical plays (screens/pick-and-roll)** — so maximizing 1-step expected points minus pass/dribble turnover risk (what `LegendsPolicy` computes analytically) is already close to optimal! PPO would pull further ahead once defensive contesting, help defense, and clock/foul strategy are added.
+### Q1: *"How does your PPO Reinforcement Learning agent compare against the analytical Expected-Value (EV) Legends baseline?"*
+- **Answer**: In our 30-game held-out LAL vs. BOS benchmark (`backend/models/legends-ppo.json`, 400 transitions/game), the baseline heuristic averages `-0.17` (`46.7%` wins), 1-step analytical Legends EV improves to `+5.57` (`66.7%` wins), and **Legends MaskablePPO reaches `+13.63` (`96.7%` wins)**. Why? Because EV only looks 1 step ahead (and uses average-steal turnover estimates), whereas PPO optimizes cumulative score differential across multi-step sequences—learning how to advance past defenders, find higher-value shooting lanes after quadratic range decay, and pass into open positions while respecting the legal-action mask! Still, we candidly note this is a single-matchup simulator benchmark (30 seeds), not real-NBA validation.
 
 ### Q2: *"Why pre-simulate the whole match and store all frames in PostgreSQL instead of streaming live over WebSockets or SSE?"*
 - **Answer**: Pre-simulating deterministically once and persisting `(match_events, match_frame_chunks)` gives us **reproducibility** (via `random_seed`), **instant bracket advancement**, **free scrubbing/replaying/speed controls (`1×/1.5×/2×`)**, **multi-viewer consistency** (every user in the session sees the exact same game), and **post-match analytics** (heatmaps, passing networks, trophies) from one single source of truth — at a fraction of the infrastructure complexity. The table `match_frame_chunks` is already designed to support future chunked/SSE streaming if match lengths grow.
@@ -532,6 +534,6 @@ make dev
 
 - **Frontend UI**: `http://localhost:5173`
 - **Swagger / OpenAPI Docs**: `http://localhost:8000/docs`
-- **Optional RL PPO Activation**: Set `LEGENDS_MODEL_PATH=models/legends-ppo.zip` in `backend/.env` (requires `uv sync --extra rl`). Without it, toggling Legends uses the zero-dependency Expected-Value (`legends-ev-v1`) policy.
+- **Legends RL (PPO) Activation**: `backend/models/legends-ppo.zip` is loaded by default when a side is toggled to `Legends RL` in the Bracket Tree (install optional deps with `uv sync --extra rl`, or override path via `LEGENDS_MODEL_PATH`). If the `.zip` is missing, `legends_rl` gracefully falls back to `Legends EV` (`legends-ev-v1`). Retrain anytime via `make train-rl`.
 - **Standalone Engine Demo (no DB needed)**: `uv run python -m app.engine.demo`
 - **Rebuild Academic PDF Report**: `make report` (compiles [reports/main.tex](reports/main.tex) → `reports/main.pdf`).

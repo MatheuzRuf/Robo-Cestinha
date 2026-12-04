@@ -245,6 +245,100 @@ paths:
           description: Bracket already generated.
         '422':
           description: Not enough teams are available.
+  /matches/{match_id}/simulation:
+    post:
+      summary: Run and persist a deterministic match simulation
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SimulateMatchRequest'
+      responses:
+        '201':
+          description: Match simulated, persisted, and bracket winner advanced.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchSimulationResponse'
+        '404':
+          description: Session or match not found (`match_or_session_not_found`).
+        '409':
+          description: Match not ready (`match_not_ready`) or already simulated (`match_already_simulated`).
+        '422':
+          description: Invalid iteration limit (`invalid_iterations`) or schema error.
+        '500':
+          description: Simulation execution failed (`simulation_failed`).
+    get:
+      summary: Retrieve a persisted match simulation for replay and stats
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: session_hash
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: Stored simulation matching the broadcast contract.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchSimulationResponse'
+        '404':
+          description: No completed simulation found (`simulation_not_found`).
+  /commentary/batch:
+    post:
+      summary: Generate or load cached AI commentary for match snapshots
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateCommentaryBatchRequest'
+      responses:
+        '200':
+          description: Commentary lines indexed by simulation frame.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerateCommentaryBatchResponse'
+        '422':
+          description: Validation error.
+  /commentary/tts:
+    post:
+      summary: Synthesize a commentary line into neural MP3 audio via edge-tts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SynthesizeCommentaryTtsRequest'
+      responses:
+        '200':
+          description: Streamable MP3 narration audio (`Cache-Control: public, max-age=86400`).
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        '422':
+          description: Validation error.
+        '502':
+          description: Upstream neural TTS synthesis failed.
 components:
   schemas:
     HealthCheckResponse:
@@ -561,6 +655,19 @@ components:
           nullable: true
         slot:
           type: integer
+        status:
+          type: string
+          nullable: true
+        home_score:
+          type: integer
+          nullable: true
+        away_score:
+          type: integer
+          nullable: true
+        winner_team_id:
+          type: string
+          format: uuid
+          nullable: true
         home_team:
           allOf:
             - $ref: '#/components/schemas/BracketTeam'
@@ -586,3 +693,343 @@ components:
         nba_team_id:
           type: integer
           nullable: true
+    SimulateMatchRequest:
+      type: object
+      required:
+        - sessionHash
+        - iterations
+      properties:
+        sessionHash:
+          type: string
+          minLength: 1
+        iterations:
+          type: integer
+          minimum: 1
+        legendsSides:
+          type: array
+          items:
+            type: string
+            enum: [home, away]
+          default: []
+        legendsPolicies:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: string
+            enum: [legends_ev, legends_rl]
+          description: Optional per-side Legends policy (`home` and/or `away`).
+    MatchSimulationResponse:
+      type: object
+      required:
+        - match
+        - simulation
+        - teams
+        - players
+        - frames
+        - events
+        - summary
+      properties:
+        match:
+          $ref: '#/components/schemas/MatchSummary'
+        simulation:
+          $ref: '#/components/schemas/SimulationSummary'
+        teams:
+          $ref: '#/components/schemas/TeamPair'
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlayerMetadata'
+        frames:
+          type: array
+          items:
+            $ref: '#/components/schemas/SimulationFrame'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/SimulationEvent'
+        summary:
+          $ref: '#/components/schemas/FinalMatchSummary'
+    MatchSummary:
+      type: object
+      required: [matchId, sessionHash, status]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        sessionHash:
+          type: string
+        status:
+          type: string
+    SimulationSummary:
+      type: object
+      required:
+        - status
+        - iterationsLimit
+        - iterationsCompleted
+        - overtimeIterations
+        - terminationReason
+        - legendsSides
+        - policyVersion
+      properties:
+        status:
+          type: string
+        iterationsLimit:
+          type: integer
+        iterationsCompleted:
+          type: integer
+        overtimeIterations:
+          type: integer
+        terminationReason:
+          type: string
+        legendsSides:
+          type: array
+          items:
+            type: string
+            enum: [home, away]
+        policyVersion:
+          type: string
+          example: heuristic-v1
+    SimulationTeam:
+      type: object
+      required: [teamId, name, abbreviation]
+      properties:
+        teamId:
+          type: string
+          format: uuid
+        nbaTeamId:
+          type: integer
+          nullable: true
+        name:
+          type: string
+        abbreviation:
+          type: string
+    TeamPair:
+      type: object
+      required: [home, away]
+      properties:
+        home:
+          $ref: '#/components/schemas/SimulationTeam'
+        away:
+          $ref: '#/components/schemas/SimulationTeam'
+    PlayerMetadata:
+      type: object
+      required: [playerId, teamId, side, name, position]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        nbaPlayerId:
+          type: integer
+          nullable: true
+        teamId:
+          type: string
+          format: uuid
+        side:
+          type: string
+        name:
+          type: string
+        position:
+          type: string
+        number:
+          type: integer
+          nullable: true
+    PlayerPosition:
+      type: object
+      required: [playerId, x, y]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        x:
+          type: integer
+          minimum: 0
+          maximum: 94
+        y:
+          type: integer
+          minimum: 0
+          maximum: 50
+        stamina:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+    BallTrajectory:
+      type: object
+      required: [type, fromPosition, toPosition, progress]
+      properties:
+        type:
+          type: string
+        fromPosition:
+          type: object
+          additionalProperties:
+            type: integer
+        toPosition:
+          type: object
+          additionalProperties:
+            type: integer
+        fromPlayerId:
+          type: string
+          format: uuid
+          nullable: true
+        toPlayerId:
+          type: string
+          format: uuid
+          nullable: true
+        intendedToPosition:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: integer
+        intendedToPlayerId:
+          type: string
+          format: uuid
+          nullable: true
+        fromTeamId:
+          type: string
+          format: uuid
+          nullable: true
+        toTeamId:
+          type: string
+          format: uuid
+          nullable: true
+        progress:
+          type: number
+    BallState:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: integer
+          minimum: 0
+          maximum: 94
+        y:
+          type: integer
+          minimum: 0
+          maximum: 50
+        height:
+          type: number
+          nullable: true
+        trajectory:
+          allOf:
+            - $ref: '#/components/schemas/BallTrajectory'
+          nullable: true
+    ScoreSnapshot:
+      type: object
+      required: [home, away]
+      properties:
+        home:
+          type: integer
+        away:
+          type: integer
+    SimulationFrame:
+      type: object
+      required: [iteration, playerWithBallId, players, ball, score, possessionTeamId]
+      properties:
+        iteration:
+          type: integer
+        playerWithBallId:
+          type: string
+          format: uuid
+          nullable: true
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlayerPosition'
+        ball:
+          $ref: '#/components/schemas/BallState'
+        score:
+          $ref: '#/components/schemas/ScoreSnapshot'
+        possessionTeamId:
+          type: string
+          format: uuid
+          nullable: true
+        phase:
+          type: string
+          nullable: true
+    SimulationEvent:
+      type: object
+      required: [sequence, iteration, type, teamId, playerId, targetPlayerId, data]
+      properties:
+        sequence:
+          type: integer
+        iteration:
+          type: integer
+        type:
+          type: string
+        teamId:
+          type: string
+          format: uuid
+          nullable: true
+        playerId:
+          type: string
+          format: uuid
+          nullable: true
+        targetPlayerId:
+          type: string
+          format: uuid
+          nullable: true
+        data:
+          type: object
+          additionalProperties: true
+    FinalMatchSummary:
+      type: object
+      required: [homeScore, awayScore, winnerTeamId]
+      properties:
+        homeScore:
+          type: integer
+        awayScore:
+          type: integer
+        winnerTeamId:
+          type: string
+          format: uuid
+          nullable: true
+    GenerateCommentaryBatchRequest:
+      type: object
+      required: [snapshots]
+      properties:
+        match_id:
+          type: string
+          format: uuid
+          nullable: true
+        snapshots:
+          type: array
+          maxItems: 250
+          items:
+            type: object
+            additionalProperties: true
+        recent_commentary:
+          type: array
+          maxItems: 3
+          items:
+            type: string
+        locale:
+          type: string
+          enum: [en-US, pt-BR]
+          default: en-US
+    GenerateCommentaryBatchResponse:
+      type: object
+      required: [commentaries]
+      properties:
+        commentaries:
+          type: array
+          items:
+            type: object
+            required: [f, c]
+            properties:
+              f:
+                type: integer
+              c:
+                type: string
+                nullable: true
+    SynthesizeCommentaryTtsRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 300
+        locale:
+          type: string
+          enum: [en-US, pt-BR]
+          default: en-US

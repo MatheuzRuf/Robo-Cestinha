@@ -17,20 +17,20 @@
 
 ## Status Overview
 
-**Last updated:** 2026-09-21 — item-level status is marked `[x]` (done) / `[~]` (partial) / `[ ]` (not started) inside each phase below. The fine-grained backlog lives in [`docs/BACKLOG.md`](docs/BACKLOG.md) and the live architecture in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); keep those two in sync when updating this section.
+**Last updated:** 2026-12-04 — item-level status is marked `[x]` (done) / `[~]` (partial) / `[ ]` (deferred / out of scope). The fine-grained backlog lives in [`docs/BACKLOG.md`](docs/BACKLOG.md), the live architecture in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and the compiled academic report in [`reports/main.pdf`](reports/main.pdf).
 
-> ⚠️ **Architecture pivot (2026-09-13):** the original plan specified a single-process Streamlit app. The team replaced it with a **React (Vite + TypeScript) frontend**, a **FastAPI backend**, and **PostgreSQL** persistence. Phase names below are kept for continuity — where a phase says "Streamlit", read "React frontend / FastAPI API". Sections 1.1–1.3 already reflect the current architecture.
+> **Architecture notes:** the original plan specified a single-process Streamlit app with SSE live streaming and heuristic-only play. The shipped implementation uses a **React 19 (Vite + TypeScript) frontend**, a **FastAPI backend**, **PostgreSQL 16** persistence (pre-simulated deterministic matches with persisted replay), **Pollinations + Edge TTS** commentary/voice, and pluggable **Heuristic / Legends EV / MaskablePPO RL** offensive policies on a **`15 × 7`** spatial grid.
 
 | Phase | Title | Status | Notes |
 |---|---|---|---|
-| **A** | Data Contracts & Scaffolding | ✅ Done | Pydantic schemas + validators; `backend/` + `frontend/` monorepo |
-| **B** | Data Acquisition & Cleaning | ✅ Done | `data/processed/players.json` (582 players) + `teams.json` (30 teams); see `docs/statistics.md` |
-| **C** | State Machine Engine Core | 🟡 Partial | Possession loop, heuristics, clock, match log run headless (`engine/`); fouls/free-throws, substitutions, timeouts and unit tests pending |
-| **D** | Full Application (React + FastAPI) | 🟡 Partial | Home + Match Broadcast pages exist (mock-powered); Team Locker, Bracket, Tournament, real match endpoints missing |
-| **E** | 2D Court Visualization | 🟡 Partial | Live court/broadcast animation done in React (mock frames); persisted-frames replay pending |
-| **F** | LLM Narration | ⛔ Not started | Commentary column is mock/static text only |
-| **G** | Tournament Bracket | 🟡 Partial | Backend bracket seeding done (linked `Match` rows); UI, simulation advancement, bracket display pending |
-| **H** | Final Polish & Testing | ⛔ Not started | No test suite yet; frontend is mock-backed |
+| **A** | Data Contracts & Scaffolding | ✅ Done | Pydantic v2 schemas + 8 SQLAlchemy models + 9 Alembic migrations; `backend/` + `frontend/` monorepo |
+| **B** | Data Acquisition & Cleaning | ✅ Done | `data/processed/players.json` (582 players) + `teams.json` (30 teams, 2025–26); 8 teams / 149 players seeded; Team Locker UI complete |
+| **C** | State Machine Engine Core | ✅ Done | `15 × 7` spatial grid, off-ball BFS movement, rebounding, kickoff/inbound, sudden-death OT, Heuristic / Legends EV / MaskablePPO policies *(free throws, subs, timeouts deferred)* |
+| **D** | Full Application (React + FastAPI) | ✅ Done | All 5 routes (`/`, `/team-locker`, `/bracket-tree`, `/matches/:matchId`, `/matches/:matchId/stats`) wired end-to-end to PostgreSQL |
+| **E** | 2D Court Visualization & Stats | ✅ Done | `94 × 50 ft` SVG court, parabolic ball arcs, rim-synced effects, pause/scrub/speed replay, post-match trophies, passing networks & heatmaps |
+| **F** | LLM Narration & Voice | ✅ Done | Pollinations Text API (`POST /commentary/batch` + DB/local cache + fallbacks), `edge-tts` (`POST /commentary/tts` + `speechSynthesis` fallback), Web Audio SFX |
+| **G** | Tournament Bracket | ✅ Done | 8-team single-elimination tree, per-side Legends mode selector (`Heuristic` / `EV` / `RL`), quick simulate, atomic winner advancement, victory/elimination overlays |
+| **H** | Final Polish, Testing & Report | ✅ Done | 24 backend pytest suites, 7 frontend test files, UI polish, full docs, OpenAPI spec, and compiled LaTeX report (`reports/main.pdf`) |
 
 **Legend:** ✅ done · 🟡 in progress / partially done · ⛔ not started.
 
@@ -40,12 +40,12 @@
 
 ### 1.1 What We Are Building
 
-A statistical basketball match simulator that runs **single-elimination multiplayer tournaments**. A React (Vite + TypeScript) frontend talks to a FastAPI backend over REST (commands/queries) and Server-Sent Events (live match frames), and PostgreSQL persists the team/player catalog plus all session & match data (see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)). The simulation uses:
+A statistical basketball match simulator that runs **single-elimination multiplayer tournaments**. A React 19 (Vite + TypeScript) frontend talks to a FastAPI backend over REST JSON/MP3, and PostgreSQL 16 persists the team/player catalog plus all session, bracket, simulation, event, frame-chunk, and commentary cache data (see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)). The simulation uses:
 
-- A **deterministic state machine** to model possession flow (who has the ball, what action is taken, what the outcome is).
-- **Heuristic outcome resolution** — every possession action (shot, pass, dribble, turnover, foul) resolves through probabilities computed from real player attributes and game context. No trained model: the statistics themselves drive the outcomes.
-- An **LLM** to generate dramatic play-by-play commentary from structured match events (live commentary column; post-game recap planned).
-- A **2D court visualization** rendering live player/ball movement from dense frame chunks, with replay from stored frames planned.
+- A **transition-level state machine** (`15 × 7` spatial grid) to model possession flow, off-ball spacing/defense, kickoff/inbound resets, rebounding, and sudden-death overtime.
+- **Pluggable offensive policies (`ActionPolicy`)** — baseline **Heuristic** rules (`heuristic-v1`), **Legends Expected Value** (`legends-ev-v1`), and an offline-trained **`MaskablePPO` Reinforcement Learning** agent (`legends-ppo-v1`), selectable per side per match (`legends-mixed-v1`).
+- **AI play-by-play commentary & neural voice** — Pollinations Text API with PostgreSQL caching and localized fallbacks (`en-US`/`pt-BR`), `edge-tts` neural speech synthesis with `speechSynthesis` fallback, and procedural Web Audio arena SFX.
+- A **2D court visualization & post-match analytics suite** rendering persisted `94 × 50 ft` frames with parabolic ball trajectories, rim-synced visual effects, pause/scrub/speed controls, trophies, passing networks, and player court heatmaps.
 
 ### 1.2 High-Level Data Flow
 
@@ -85,14 +85,14 @@ NBA APIs / Basketball-Reference
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| UI & Dashboards | React 19 + Vite + TypeScript + Framer Motion | Home, Team Locker, Bracket, Match Broadcast |
-| 2D Visualization | React + SVG (custom `CourtStage`) | Live/replay court rendering with pass/shot trajectories |
-| Backend API | FastAPI (Python 3.11+) | Sessions, catalog, bracket, match endpoints (REST + SSE) |
-| Backend Engine | Python (`backend/src/app/engine/`) | State machine, possession loop, heuristic outcome resolution, fatigue/foul system |
-| Persistence | PostgreSQL + SQLAlchemy 2 + Alembic | Global catalog + all session/match data (runtime source of truth) |
-| Data Source | `nba_api` Python package, Basketball-Reference (positions + fallback) | Player profiles, team rosters, season stats |
-| LLM Narration | OpenAI API / Groq (Llama 3) | Live commentary + post-game recap |
-| Data Exchange | JSON files (players, teams, match logs) + Pydantic schemas | Contract between components; the DB is the runtime contract |
+| UI & State | React 19 + Vite + TypeScript + Framer Motion + TanStack Query + Zustand + React Router | Home, Team Locker, Bracket Tree, Match Broadcast, Match Stats |
+| 2D Visualization & Audio | React + SVG (`CourtStage`, `94×50 ft`) + Web Audio API | Replay court rendering, parabolic ball arcs, rim effects, arena SFX |
+| Backend API | FastAPI (Python 3.11.9) | Sessions, Team Locker, Bracket, Match Simulation/Replay, Commentary & TTS |
+| Backend Engine & RL | Python (`backend/src/app/engine/`) + Gymnasium + `sb3-contrib` (`MaskablePPO`) | `15 × 7` spatial state machine, heuristics, EV & PPO policies |
+| Persistence | PostgreSQL 16 + SQLAlchemy 2 (async) + Alembic | Global catalog (8 seeded teams) + sessions, matches, simulations, events, frame chunks, commentary cache |
+| Data Source | `nba_api` (stats.nba.com), Basketball-Reference (5-position HTML) | 2025–26 NBA player profiles (582), team rosters (30) |
+| LLM Narration & Voice | Pollinations Text API + `edge-tts` | Batched play-by-play commentary (EN/PT-BR) + neural MP3 voice narration |
+| Data Exchange | JSON + Pydantic v2 schemas + OpenAPI 3.0.3 (`backend/openapi.yaml`) | Contract between ingestion, engine, API, and frontend |
 
 ---
 

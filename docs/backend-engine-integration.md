@@ -1,45 +1,47 @@
-# Backend Engine Integration Plan
+# Backend Engine Integration
+
+> **Implementation status (2026-12-04): Implemented.**
+> This document originated as the integration plan and now reflects the live
+> backend-to-engine integration in `backend/src/app/`. Key additions beyond the
+> initial plan include:
+> - `GET /matches/{match_id}/simulation?session_hash=...` for persisted replay;
+> - `15 × 7` discrete engine grid (`0..14 × 0..6`) mapped linearly to `94 × 50 ft`;
+> - optional per-side `legendsPolicies` (`legends_ev` / `legends_rl`) and legacy
+>   `legendsSides` recorded on `match_simulations` (`legends_sides`, `policy_version`);
+> - `commentaries` JSON cache column on `match_simulations` (migration `0009`);
+> - post-score `kickoff` and `inbound_pass` transitions/events, `phase` and
+>   per-player `stamina` on frames, and `nbaTeamId`/`nbaPlayerId` metadata.
 
 ## 1. Purpose
 
-This plan describes how the backend will connect a match API request to the
-simulation engine and save the result.
+This document describes how the backend connects match API requests to the
+simulation engine and persists the result.
 
-The implementation must:
+The implementation:
 
-- Read the match, teams, and players from the database.
-- Send the team and player data to the engine. Include player attributes.
-- Run a bounded number of game transitions.
-- Return one frame for the initial state and one frame after each transition.
-- Record events and frames in the database.
-- Save the final score and winner on the existing match row.
-- Move the winner into the correct slot in the next match.
-- Reject a second simulation of the same match.
-- Return a recorded simulation from a GET endpoint.
+- Reads the match, teams, and players from the database.
+- Sends the team and player data (including player attributes) to the engine via `MatchEngineAdapter`.
+- Runs a bounded number of game transitions (`MatchRunner.run_simulation`).
+- Returns one frame for the initial state (`iteration = 0`) and one frame after each transition.
+- Records events (`match_events`) and batched frames (`match_frame_chunks`) in PostgreSQL.
+- Saves the final score and winner on the existing `matches` row.
+- Moves the winner into the correct slot in the next match and unlocks it when ready.
+- Rejects a second simulation of the same match (`409 match_already_simulated`).
+- Returns a recorded simulation from `GET /matches/{match_id}/simulation?session_hash=...`.
 
-The engine must not know about FastAPI, SQLAlchemy, sessions, or HTTP. The
+The engine does not know about FastAPI, SQLAlchemy, sessions, or HTTP. The
 domain service connects the engine to the repositories. The API router calls
 the domain service. Repositories own all database queries and writes.
 
-## 2. Current code
+## 2. Implemented components
 
-- `backend/src/app/api/routers/matches.py` has a mock bulk simulation route.
-- `backend/src/app/domain/matches/service.py` contains
-  `MockSimulationService`. It returns seeded mock frames and events without
-  reading the database.
-- `backend/src/app/api/factories.py` creates the mock simulation service.
-- `backend/src/app/db/models/match.py` stores the match, team IDs, status,
-  scores, winner, and next-match link.
-- The database has `Team` and `Player` rows. `Player.attributes` stores the
-  player statistics as JSON.
-- `backend/src/app/engine/match_runner.py` runs a full match. It does not accept
-  an iteration limit and does not return a frame after each transition.
-- The engine returns a `MatchLog` with possessions and actions. It does not
-  save data in the database.
-- The database has no simulation, event, or frame-chunk tables.
-
-The work must add a transition result to the engine boundary. The domain service
-cannot rebuild every intermediate frame from the current final `MatchLog`.
+- `backend/src/app/api/routers/matches.py` exposes `POST /matches/{match_id}/simulation` (`201 Created`) and `GET /matches/{match_id}/simulation?session_hash=...` (`200 OK`).
+- `backend/src/app/api/schemas/match_simulation.py` defines the request/response schemas, including `legendsPolicies`, `legendsSides`, `policyVersion`, `stamina`, `phase`, and `nbaTeamId`/`nbaPlayerId`.
+- `backend/src/app/domain/matches/service.py` (`MatchService`) orchestrates validation, reservation, threaded execution (`asyncio.to_thread`), completion, failure recording, and replay retrieval.
+- `backend/src/app/domain/matches/engine_adapter.py` (`MatchEngineAdapter`) translates between database UUIDs / `94 × 50 ft` coordinates and engine catalog slugs / `15 × 7` grid coordinates, and loads `TrainedLegendsPolicy` when `legends_rl` is requested and the model ZIP is present.
+- `backend/src/app/domain/matches/repository.py` (`MatchRepository`) handles transactional reservation (`match_id UNIQUE`), atomic completion (events + frame chunks + match update + next-match advancement), and replay queries.
+- `backend/src/app/db/models/` defines `Match`, `MatchSimulation`, `MatchEvent`, and `MatchFrameChunk` (migrations `0004`, `0005`, `0006`, `0009`).
+- `backend/src/app/engine/match_runner.py` (`run_simulation(max_iterations)`) and `state_machine.py` (`resolve_next_transition`) emit frame-by-frame transitions and semantic events, including rebounding, kickoff/inbound resets, and sudden-death overtime.
 
 ## 3. Terms and rules
 
@@ -88,8 +90,9 @@ meet the rule that a match cannot end in a draw.
 
 Return court coordinates with `x` in the range `0..94` and `y` in the range
 `0..50`. Define the origin and axis directions in the API schema documentation.
-The current engine uses a `10 x 5` grid. The domain adapter must convert engine
-positions to the API coordinate range.
+The engine uses a `15 x 7` grid (`x ∈ [0, 14]`, `y ∈ [0, 6]`), and
+`MatchEngineAdapter` converts grid positions linearly to the API coordinate
+range (`round(x * 94 / 14)`, `round(y * 50 / 6)`).
 
 ### 3.5 One simulation per match
 
@@ -131,8 +134,11 @@ request and response contract unchanged. The engine-backed route returns
 
 ### 4.2 Recorded simulation retrieval
 
-The API does not expose a GET route for recorded simulations. The broadcast UI
-uses the frames and events returned by the simulation POST response.
+`GET /matches/{match_id}/simulation?session_hash={session_hash}` returns the
+persisted simulation (`200 OK`) in the exact same response shape as `POST`, or
+`404 simulation_not_found` when no completed simulation exists. The broadcast and
+stats UI load saved simulations through this endpoint and only invoke `POST` on
+unsimulated `ready` matches.
 
 ## 5. Response shape
 

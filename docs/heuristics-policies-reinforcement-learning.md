@@ -2110,12 +2110,21 @@ For a classroom demonstration, treat these results as an engineering
 benchmark. A stronger experimental study should run more seeds, report
 uncertainty, compare more matchups and keep a final test set untouched.
 
+For the committed model artifact in `backend/models/legends-ppo.json` (`LAL` home vs `BOS` away, `200,000` training timesteps, `30` evaluation runs of `400` transitions across seeds `100000..100029`), the recorded results are:
+
+| Policy | Mean score difference | Win rate |
+|---|---:|---:|
+| Heuristic baseline (`heuristic-v1`) | `-0.17` | `46.7%` (14 / 30) |
+| Legends EV (`legends-ev-v1`) | `+5.57` | `66.7%` (20 / 30) |
+| Legends PPO (`legends-ppo-v1`) | `+13.63` | `96.7%` (29 / 30) |
+
 ```json
 {
   "policy_version": "legends-ppo-v1",
   "controlled_side": "home",
   "training_timesteps": 200000,
-  "evaluation_runs": 30
+  "evaluation_runs": 30,
+  "evaluation_iterations": 400
 }
 ```
 
@@ -2135,13 +2144,15 @@ falls back to Legends EV.
 
 When the ZIP is available, the adapter:
 
-1. loads the `MaskablePPO` model;
-3. generates the observation and mask;
-4. calls the model in deterministic mode;
-5. translates the action into `ActionDecision` format.
+1. loads and caches the `MaskablePPO` model via `load_trained_legends_policy()`;
+2. generates the 66-feature observation and 13-action mask (`can_shoot_from_position` + teammates + legal moves);
+3. calls the model in deterministic mode;
+4. translates the discrete action into `ActionDecision`.
 
-An invalid path produces an explicit error.
-There is no silent fallback to the RL model.
+If `load_trained_legends_policy()` is called directly with a missing file or
+without `sb3-contrib` installed, it raises an explicit error; at the API adapter
+boundary (`MatchEngineAdapter`), a missing `.zip` file falls back cleanly to
+`LegendsPolicy` (EV).
 
 ### Simplified Inference Code
 
@@ -2190,6 +2201,7 @@ Versions:
 heuristic-v1
 legends-ev-v1
 legends-ppo-v1
+legends-mixed-v1
 ```
 
 This makes it possible to identify how a match was executed.
@@ -2198,15 +2210,13 @@ This makes it possible to identify how a match was executed.
 
 # 22. Current Limitations
 
-- rebounding exists but is not fully integrated;
-- missed shots change possession directly;
-- fouls do not have a complete free-throw flow;
-- substitutions are not integrated;
-- overtime is not fully resolved;
-- the box score is incomplete;
-- defense is not controlled by PPO;
-- the environment uses simulator simplifications;
-- the benchmark does not replace validation against real matches.
+- rebounding and sudden-death overtime are integrated in the production transition runner (`run_simulation`), while the legacy quarter-based `run_match()` demo path keeps simplified missed-shot flips;
+- fouls do not have a free-throw flow (`ft_pct` is not yet resolved) or foul-out exclusions;
+- bench substitutions and timeouts are not integrated;
+- shot probability does not yet model defender contest penalties or blocks (`block_rate` is observed by PPO but not applied in `shot_make_probability`);
+- defense and off-ball movement are not controlled by PPO;
+- the environment uses simulator simplifications (including placeholder `team_stats` in `MatchEngineAdapter`);
+- the benchmark does not replace validation against real NBA matches.
 
 ---
 
