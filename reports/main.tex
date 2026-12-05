@@ -66,7 +66,7 @@
 
 \section{Introdução}
 
-O Robô Cestinha Simulator é uma aplicação web desenvolvida para a disciplina MC857 com o objetivo de organizar torneios eliminatórios de basquete entre participantes. Quem cria uma sessão recebe um código compartilhável para convidar outras pessoas; cada participante escolhe uma equipe na tela \emph{Team Locker} e acompanha a chave de oito times até a final.
+O Robô Cestinha Simulator é uma aplicação web desenvolvida com o objetivo de organizar torneios eliminatórios de basquete entre participantes. Quem cria uma sessão recebe um código compartilhável para convidar outras pessoas; cada participante escolhe uma equipe na tela \emph{Team Locker} e acompanha a chave de oito times até a final.
 
 Em vez de calcular jogadas no navegador, toda partida é simulada uma única vez no servidor e salva no banco de dados. A simulação gera uma lista ordenada de eventos e uma sequência de \emph{frames}: cada frame retrata a quadra após uma transição, contendo a posição dos dez jogadores e da bola, a posse e o placar. Guardar esse histórico permite que qualquer pessoa reveja o jogo em uma animação 2D, com comentários e áudio sincronizados, e alimenta a tela de estatísticas pós-partida.
 
@@ -338,33 +338,29 @@ Para garantir que um confronto não seja simulado duas vezes, \code{match\_simul
   entity/.style={draw=linegray,align=left,text width=4.05cm,font=\scriptsize,
     inner sep=4pt,fill=gray!5,minimum height=10.5mm},
   rel/.style={-{Stealth[length=1.5mm]},thin,color=linegray},
-  cardinal/.style={font=\tiny,fill=white,inner sep=1pt}
+  cardinal/.style={font=\tiny,fill=white,inner sep=1.2pt,text=ink}
 ]
-  \node[entity] (sessions) at (-5.5,5.15) {\textbf{sessions}\\\code{id} PK, \code{hash} UNIQUE, \code{name}\\\code{owner\_id} FK $\rightarrow$ users};
-  \node[entity] (users) at (0,5.15) {\textbf{users}\\\code{id} PK, \code{session\_id} FK\\\code{team\_id} FK, \code{name}, \code{join\_sequence}};
-  \node[entity] (teams) at (5.5,5.15) {\textbf{teams}\\\code{id} PK, \code{catalog\_id} UNIQUE\\\code{name}, \code{abbreviation}, \code{season}\\\code{team\_stats}};
-  \node[entity] (matches) at (-5.5,1.85) {\textbf{matches}\\\code{id} PK, \code{session\_id} FK\\\code{home\_team\_id} FK $\rightarrow$ teams\\\code{away\_team\_id} FK $\rightarrow$ teams\\\code{winner\_team\_id} FK $\rightarrow$ teams\\\code{next\_match\_id} FK $\rightarrow$ matches\\\code{next\_match\_slot}, round, status, placar};
-  \node[entity] (simulations) at (0,1.85) {\textbf{match\_simulations}\\\code{id} PK, \code{match\_id} FK UNIQUE\\\code{status}, \code{iterations\_completed}\\\code{random\_seed}, \code{policy\_version}\\\code{legends\_sides}, \code{legends\_policies}\\\code{commentaries}};
+  \node[entity] (sessions) at (-5.5,5.65) {\textbf{sessions}\\\code{id} PK, \code{hash} UNIQUE, \code{name}\\\code{owner\_id} FK $\rightarrow$ users};
+  \node[entity] (users) at (0,5.65) {\textbf{users}\\\code{id} PK, \code{session\_id} FK\\\code{team\_id} FK, \code{name}\\\code{join\_sequence}};
+  \node[entity] (teams) at (5.5,5.65) {\textbf{teams}\\\code{id} PK, \code{catalog\_id} UNIQUE\\\code{name}, \code{abbreviation}, \code{season}\\\code{team\_stats}};
+  \node[entity] (matches) at (-5.5,1.85) {\textbf{matches}\\\code{id} PK, \code{session\_id} FK\\\code{home\_team\_id} FK $\rightarrow$ teams\\\code{away\_team\_id} FK $\rightarrow$ teams\\\code{winner\_team\_id} FK $\rightarrow$ teams\\\code{next\_match\_id} FK $\rightarrow$ matches\\\code{next\_match\_slot}, round\\status, placar};
+  \node[entity] (simulations) at (0,1.85) {\textbf{match\_simulations}\\\code{id} PK\\\code{match\_id} FK UNIQUE\\\code{status}, \code{iterations\_completed}\\\code{random\_seed}, \code{policy\_version}\\\code{legends\_sides}, \code{legends\_policies}\\\code{commentaries}};
   \node[entity] (players) at (5.5,1.85) {\textbf{players}\\\code{id} PK, \code{team\_id} FK\\\code{catalog\_id}, \code{name}, \code{position}\\\code{attributes}};
-  \node[entity] (events) at (-2.75,-1.4) {\textbf{match\_events}\\\code{id} PK, \code{simulation\_id} FK\\\code{sequence}, \code{iteration}, \code{type}\\\code{team\_id}, \code{player\_id}\\\code{target\_player\_id}, \code{payload} JSON};
-  \node[entity] (chunks) at (2.75,-1.4) {\textbf{match\_frame\_chunks}\\\code{id} PK, \code{simulation\_id} FK\\\code{chunk\_index}\\\code{first\_iteration}, \code{frames} JSON};
+  \node[entity] (events) at (-2.95,-1.75) {\textbf{match\_events}\\\code{id} PK, \code{simulation\_id} FK\\\code{sequence}, \code{iteration}, \code{type}\\\code{team\_id}, \code{player\_id}\\\code{target\_player\_id}, \code{payload} JSON};
+  \node[entity] (chunks) at (2.95,-1.75) {\textbf{match\_frame\_chunks}\\\code{id} PK, \code{simulation\_id} FK\\\code{chunk\_index}, \code{first\_iteration}\\\code{frames} JSON};
 
-  \draw[rel] (users.west) -- (sessions.east);
-  \node[cardinal] at (-2.75,3.75){1:N};
-  \draw[rel] (users.east) -- (teams.west);
-  \node[cardinal] at (2.75,3.75){N:1};
-  \draw[rel] (matches.north) -- node[cardinal,left]{session\_id: N:1} (sessions.south);
-  \draw[rel] (players.north) -- node[cardinal,right]{team\_id: N:1} (teams.south);
-  \draw[rel] (matches.north east) to[out=20,in=230]
-    node[cardinal,above,pos=0.5]{N:1} (teams.south west);
+  \draw[rel] (users.west) -- node[cardinal,above=2pt]{N:1} (sessions.east);
+  \draw[rel] (users.east) -- node[cardinal,above=2pt]{N:1} (teams.west);
+  \draw[rel] (matches.north) -- node[cardinal,left=2pt]{session\_id: N:1} (sessions.south);
+  \draw[rel] (players.north) -- node[cardinal,right=2pt]{team\_id: N:1} (teams.south);
+  \draw[rel] (matches.north east) ..
+    controls (-2.2,4.2) and (2.2,4.2) ..
+    node[cardinal,pos=0.5]{N:1} (teams.south west);
   \draw[rel] (matches.north west) ..
-    controls +(-0.5,-0.35) and +(-0.5,0.35) .. (matches.south west);
-  \draw[rel] (simulations.west) -- (matches.east);
-  \node[cardinal] at (-2.75,0.4){1:0..1};
-  \draw[rel] (events.north east) -- (simulations.south west);
-  \node[cardinal] at (-1.45,0.05){1:N};
-  \draw[rel] (chunks.north west) -- (simulations.south east);
-  \node[cardinal] at (1.45,0.05){1:N};
+    controls +(-0.55,-0.4) and +(-0.55,0.4) .. (matches.south west);
+  \draw[rel] (simulations.west) -- node[cardinal,above=2pt]{0..1:1} (matches.east);
+  \draw[rel] (events.north east) -- node[cardinal,midway]{N:1} (simulations.south west);
+  \draw[rel] (chunks.north west) -- node[cardinal,midway]{N:1} (simulations.south east);
 \end{tikzpicture}
 \caption{Tabelas principais, referências entre FKs e cardinalidades (PK: chave primária; FK: chave estrangeira).}
 \label{fig:database}
@@ -673,13 +669,12 @@ npm --prefix frontend run build
 npm --prefix frontend run lint
 \end{verbatim}
 
-Por fim, o repositório reúne comandos dedicados para atualizar o catálogo (com ou sem nova coleta de rede), retreinar o agente PPO (gravando \code{backend/models/legends-ppo.zip} e seu manifesto) e recompilar este documento em PDF:
+Por fim, o repositório reúne comandos dedicados para atualizar o catálogo (com ou sem nova coleta de rede) e retreinar o agente PPO (gravando \code{backend/models/legends-ppo.zip} e seu manifesto):
 
 \begin{verbatim}
 cd backend && uv run python -m app.data_ingestion
 uv run python -m app.data_ingestion --no-fetch
 make train-rl
-make report
 \end{verbatim}
 
 {\small
